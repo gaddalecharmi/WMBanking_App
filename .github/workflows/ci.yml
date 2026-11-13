@@ -21,10 +21,12 @@ jobs:
       - name: Build
         run: dotnet build WmBanking.Api.Tests/WmBanking.Api.Tests.csproj --no-restore --configuration Release
       - name: Unit tests
-        run: dotnet test --project WmBanking.Api.Tests/WmBanking.Api.Tests.csproj --no-build --configuration Release
+        run: dotnet test WmBanking.Api.Tests/WmBanking.Api.Tests.csproj --no-build --configuration Release
 
   frontend:
     runs-on: ubuntu-latest
+    env:
+      VITE_BACKEND_URL: http://localhost:5038
     defaults:
       run:
         working-directory: onejourney-frontend
