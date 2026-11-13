@@ -1,0 +1,57 @@
+# OneJourney Banking
+
+## Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+## Build outputs
+dist/
+build/
+bin/
+obj/
+out/
+
+## Environment variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+appsettings.Production.json
+
+## IDE
+.vs/
+.vscode/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+.idea/
+
+## OS
+.DS_Store
+Thumbs.db
+
+## Logs
+Logs/
+*.log
+npm-debug.log*
+
+## Testing
+coverage/
+TestResults/
+
+## .NET
+*.nupkg
+project.lock.json
+project.fragment.lock.json
+
+## Vite
+*.local
+
+## Misc
+*.swp
+*.swo
+*~
+
