@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -7,35 +6,58 @@ using WmBanking.Api.DTOs;
 
 namespace WmBanking.Api.Controllers;
 
-[Authorize]
 [ApiController]
 [Route("api/notifications")]
-public sealed class NotificationsController(ApplicationDbContext db) : ControllerBase
+[Authorize]
+public sealed class NotificationsController : ControllerBase
 {
+    private readonly ApplicationDbContext _db;
+
+    public NotificationsController(ApplicationDbContext db)
+    {
+        _db = db;
+    }
+
     [HttpGet]
-    public async Task<ActionResult<ApiResponse<IReadOnlyList<NotificationResponse>>>> GetMine(CancellationToken cancellationToken)
+    public async Task<IActionResult> GetMyNotifications()
     {
-        var notifications = await db.Notifications.AsNoTracking()
-            .Where(notification => notification.UserId == UserId)
-            .OrderByDescending(notification => notification.CreatedAt)
-            .Select(notification => new NotificationResponse(
-                notification.Id, notification.Title, notification.Message, notification.Type,
-                notification.IsRead, notification.LinkUrl, notification.CreatedAt))
-            .ToListAsync(cancellationToken);
-        return Ok(ApiResponse<IReadOnlyList<NotificationResponse>>.SuccessResponse(notifications));
+        var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        var items = await _db.Notifications
+            .Where(n => n.UserId == userId)
+            .OrderByDescending(n => n.CreatedAt)
+            .Select(n => new
+            {
+                n.NotificationId,
+                n.Title,
+                n.Message,
+                n.NotificationType,
+                isRead = n.ReadAt != null,
+                n.CreatedAt
+            }).ToListAsync();
+
+        return Ok(ApiResponse<object>.Ok(items));
     }
 
-    [HttpPost("{id:guid}/read")]
-    public async Task<ActionResult<ApiResponse<object>>> MarkRead(Guid id, CancellationToken cancellationToken)
+    [HttpPatch("{notificationId:guid}/read")]
+    public async Task<IActionResult> MarkRead(Guid notificationId)
     {
-        var notification = await db.Notifications.FirstOrDefaultAsync(
-            item => item.Id == id && item.UserId == UserId, cancellationToken);
-        if (notification is null)
-            return NotFound(ApiResponse<object>.ErrorResponse("Notification was not found."));
-        notification.IsRead = true;
-        await db.SaveChangesAsync(cancellationToken);
-        return Ok(ApiResponse<object>.SuccessResponse(null!, "Notification marked as read."));
+        var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        var item = await _db.Notifications.FirstOrDefaultAsync(n => n.NotificationId == notificationId && n.UserId == userId);
+        if (item is null) return NotFound();
+
+        item.ReadAt ??= DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<object>.Ok(new { read = true }));
     }
 
-    private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+    [HttpPatch("read-all")]
+    public async Task<IActionResult> MarkAllRead()
+    {
+        var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        var items = await _db.Notifications.Where(n => n.UserId == userId && n.ReadAt == null).ToListAsync();
+        foreach (var item in items) item.ReadAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<object>.Ok(new { count = items.Count }));
+    }
 }
+

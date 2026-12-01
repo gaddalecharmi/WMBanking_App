@@ -4,80 +4,164 @@ using WmBanking.Api.Models;
 
 namespace WmBanking.Api.Data;
 
-/// <summary>
-/// The Entity Framework Core database context for the OneJourney Banking application.
-/// Extends IdentityDbContext to provide ASP.NET Core Identity support.
-/// </summary>
 public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 {
-    /// <summary>
-    /// Initializes a new instance of <see cref="ApplicationDbContext"/>.
-    /// </summary>
-    /// <param name="options">The database context options.</param>
-    public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
-        : base(options)
-    {
-    }
+    public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : base(options) { }
 
-    public DbSet<BankingApplication> BankingApplications => Set<BankingApplication>();
-    public DbSet<KycDocument> KycDocuments => Set<KycDocument>();
+    public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<BankAccount> BankAccounts => Set<BankAccount>();
+    public DbSet<MockTransaction> MockTransactions => Set<MockTransaction>();
+    public DbSet<BankingProduct> BankingProducts => Set<BankingProduct>();
+    public DbSet<ProductApplication> ProductApplications => Set<ProductApplication>();
+    public DbSet<ApplicationStatusHistory> ApplicationStatusHistories => Set<ApplicationStatusHistory>();
+    public DbSet<CustomerKycProfile> CustomerKycProfiles => Set<CustomerKycProfile>();
     public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
     public DbSet<TicketMessage> TicketMessages => Set<TicketMessage>();
+    public DbSet<TicketAIAnalysis> TicketAIAnalyses => Set<TicketAIAnalysis>();
+    public DbSet<DigitalBankingRegistration> DigitalBankingRegistrations => Set<DigitalBankingRegistration>();
+    public DbSet<MpinCredential> MpinCredentials => Set<MpinCredential>();
+    public DbSet<OtpVerification> OtpVerifications => Set<OtpVerification>();
+    public DbSet<AccountOpeningApplication> AccountOpeningApplications => Set<AccountOpeningApplication>();
+    public DbSet<KycDocument> KycDocuments => Set<KycDocument>();
+    public DbSet<VideoKycAppointment> VideoKycAppointments => Set<VideoKycAppointment>();
+    public DbSet<KycVerification> KycVerifications => Set<KycVerification>();
+    public DbSet<ConsentRecord> ConsentRecords => Set<ConsentRecord>();
     public DbSet<Notification> Notifications => Set<Notification>();
-    public DbSet<CallbackRequest> CallbackRequests => Set<CallbackRequest>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
-    /// <summary>
-    /// Configures the entity model and Identity table mappings.
-    /// </summary>
-    /// <param name="builder">The model builder instance.</param>
-    protected override void OnModelCreating(ModelBuilder builder)
+    protected override void OnModelCreating(ModelBuilder b)
     {
-        base.OnModelCreating(builder);
+        base.OnModelCreating(b);
 
-        // Customize Identity table names to use a "Banking" schema feel
-        builder.Entity<ApplicationUser>(entity =>
+        b.Entity<ApplicationUser>(e =>
         {
-            entity.Property(u => u.FullName).IsRequired().HasMaxLength(150);
-            entity.Property(u => u.Role).HasMaxLength(50).HasDefaultValue("Customer");
-            entity.Property(u => u.CreatedAt).HasDefaultValueSql("GETUTCDATE()");
-            entity.Property(u => u.IsActive).HasDefaultValue(true);
+            e.Property(u => u.FullName).IsRequired().HasMaxLength(150);
+            e.Property(u => u.Role).HasMaxLength(50).HasDefaultValue("Customer");
         });
 
-        builder.Entity<BankingApplication>(entity =>
+        b.Entity<Customer>(e =>
         {
-            entity.HasKey(application => application.Id);
-            entity.HasIndex(application => application.ReferenceNumber).IsUnique();
-            entity.Property(application => application.Status).HasConversion<string>().HasMaxLength(40);
+            e.HasKey(c => c.CustomerId);
+            e.HasIndex(c => c.ApplicationUserId).IsUnique();
         });
-        builder.Entity<KycDocument>(entity =>
+
+        b.Entity<BankAccount>(e =>
         {
-            entity.HasKey(document => document.Id);
-            entity.Property(document => document.Status).HasConversion<string>().HasMaxLength(40);
-            entity.HasIndex(document => new { document.ApplicationId, document.UserId });
+            e.HasKey(a => a.AccountId);
+            e.HasIndex(a => a.AccountReference).IsUnique();
+            e.HasIndex(a => a.CustomerId);
+            e.Property(a => a.Balance).HasPrecision(18, 2);
         });
-        builder.Entity<SupportTicket>(entity =>
+
+        b.Entity<MockTransaction>(e =>
         {
-            entity.HasKey(ticket => ticket.Id);
-            entity.HasIndex(ticket => ticket.TicketNumber).IsUnique();
-            entity.Property(ticket => ticket.Category).IsRequired().HasMaxLength(100);
-            entity.Property(ticket => ticket.Status).HasConversion<string>().HasMaxLength(40);
-            entity.Property(ticket => ticket.Priority).HasConversion<string>().HasMaxLength(20);
-            entity.HasMany(ticket => ticket.Messages).WithOne().HasForeignKey(message => message.TicketId)
-                .OnDelete(DeleteBehavior.Cascade);
+            e.HasKey(t => t.TransactionId);
+            e.HasIndex(t => new { t.AccountId, t.TransactionDate });
+            e.Property(t => t.Amount).HasPrecision(18, 2);
+            e.Property(t => t.BalanceAfter).HasPrecision(18, 2);
         });
-        builder.Entity<TicketMessage>(entity => entity.HasKey(message => message.Id));
-        builder.Entity<Notification>(entity =>
+
+        b.Entity<BankingProduct>(e =>
         {
-            entity.HasKey(notification => notification.Id);
-            entity.HasIndex(notification => new { notification.UserId, notification.IsRead });
+            e.HasKey(p => p.ProductId);
+            e.Property(p => p.MinMonthlyIncome).HasPrecision(18, 2);
         });
-        builder.Entity<CallbackRequest>(entity =>
+
+        b.Entity<ProductApplication>(e =>
         {
-            entity.HasKey(callback => callback.Id);
-            entity.Property(callback => callback.Status).HasConversion<string>().HasMaxLength(30);
-            entity.Property(callback => callback.PhoneNumber).IsRequired().HasMaxLength(20);
-            entity.Property(callback => callback.Topic).IsRequired().HasMaxLength(200);
-            entity.HasIndex(callback => new { callback.Status, callback.PreferredAt });
+            e.HasKey(a => a.ApplicationId);
+            e.HasIndex(a => a.ApplicationReference).IsUnique();
+            e.HasIndex(a => new { a.CustomerId, a.Status });
+            e.Property(a => a.RequestedAmount).HasPrecision(18, 2);
+        });
+
+        b.Entity<ApplicationStatusHistory>(e =>
+        {
+            e.HasKey(h => h.HistoryId);
+            e.HasIndex(h => new { h.ApplicationId, h.ChangedAt });
+        });
+
+        b.Entity<CustomerKycProfile>(e =>
+        {
+            e.HasKey(k => k.KycProfileId);
+            e.HasIndex(k => k.CustomerId).IsUnique();
+        });
+
+        b.Entity<SupportTicket>(e =>
+        {
+            e.HasKey(t => t.TicketId);
+            e.HasIndex(t => t.TicketNumber).IsUnique();
+            e.HasIndex(t => new { t.CustomerId, t.Status });
+        });
+
+        b.Entity<TicketMessage>(e =>
+        {
+            e.HasKey(m => m.MessageId);
+            e.HasIndex(m => new { m.TicketId, m.SentAt });
+        });
+
+        b.Entity<TicketAIAnalysis>(e =>
+        {
+            e.HasKey(a => a.AnalysisId);
+            e.HasIndex(a => new { a.TicketId, a.GeneratedAt });
+        });
+
+        b.Entity<DigitalBankingRegistration>(e =>
+        {
+            e.HasKey(r => r.RegistrationId);
+            e.HasIndex(r => new { r.CustomerId, r.AccountId }).IsUnique();
+        });
+
+        b.Entity<MpinCredential>(e =>
+        {
+            e.HasKey(m => m.CredentialId);
+            e.HasIndex(m => m.ApplicationUserId).IsUnique();
+        });
+
+        b.Entity<OtpVerification>(e =>
+        {
+            e.HasKey(o => o.Id);
+            e.HasIndex(o => new { o.MobileNumber, o.Purpose });
+        });
+
+        b.Entity<AccountOpeningApplication>(e =>
+        {
+            e.HasKey(a => a.ApplicationId);
+            e.HasIndex(a => a.ApplicationReference).IsUnique();
+            e.HasIndex(a => a.MobileNumber);
+        });
+
+        b.Entity<KycDocument>(e =>
+        {
+            e.HasKey(d => d.DocumentId);
+            e.HasIndex(d => d.ApplicationId);
+        });
+
+        b.Entity<VideoKycAppointment>(e =>
+        {
+            e.HasKey(a => a.AppointmentId);
+            e.HasIndex(a => new { a.AppointmentDate, a.StartTime });
+            e.HasIndex(a => a.ApplicationId);
+        });
+
+        b.Entity<KycVerification>(e =>
+        {
+            e.HasKey(v => v.VerificationId);
+            e.HasIndex(v => v.ApplicationId);
+        });
+
+        b.Entity<ConsentRecord>(e => e.HasKey(c => c.ConsentId));
+
+        b.Entity<Notification>(e =>
+        {
+            e.HasKey(n => n.NotificationId);
+            e.HasIndex(n => n.UserId);
+        });
+
+        b.Entity<AuditLog>(e =>
+        {
+            e.HasKey(a => a.AuditId);
+            e.HasIndex(a => a.Timestamp);
         });
     }
 }

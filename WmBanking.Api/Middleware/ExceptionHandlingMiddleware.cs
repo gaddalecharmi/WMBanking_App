@@ -66,7 +66,7 @@ public class ExceptionHandlingMiddleware
             }
         }
 
-        var response = ApiResponse<object>.ErrorResponse(
+        var response = ApiResponse<object>.Fail(
             "An internal server error occurred. Please try again later.",
             errors);
 

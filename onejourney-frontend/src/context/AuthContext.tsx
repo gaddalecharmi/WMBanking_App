@@ -1,78 +1,73 @@
-import { createContext, useContext, useState, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import api from '@/services/api';
-import type { User, LoginRequest, RegisterRequest, ApiResponse, AuthResponse } from '@/types';
-import { storageKeys } from '@/config/storage';
+import type { User, ApiResponse, LoginResponse } from '@/types';
 
 interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (data: LoginRequest) => Promise<ApiResponse<AuthResponse>>;
-  register: (data: RegisterRequest) => Promise<ApiResponse<AuthResponse>>;
+  loginWithMpin: (mobileNumber: string, mpin: string) => Promise<ApiResponse<LoginResponse>>;
+  loginStaff: (email: string, password: string) => Promise<ApiResponse<LoginResponse>>;
   logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-function getStoredUser(): User | null {
-  const storedUser = localStorage.getItem(storageKeys.user);
-  const token = localStorage.getItem(storageKeys.token);
-
-  if (!storedUser || !token) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(storedUser) as User;
-  } catch {
-    localStorage.removeItem(storageKeys.user);
-    localStorage.removeItem(storageKeys.token);
-    return null;
-  }
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(getStoredUser);
+  const [user, setUser] = useState<User | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const login = async (data: LoginRequest): Promise<ApiResponse<AuthResponse>> => {
-    const response = await api.post<ApiResponse<AuthResponse>>('/auth/login', data);
-    if (response.data.success && response.data.data) {
-      const { token, user: userData } = response.data.data;
-      localStorage.setItem(storageKeys.token, token);
-      localStorage.setItem(storageKeys.user, JSON.stringify(userData));
-      setUser(userData);
+  useEffect(() => {
+    const storedUser = localStorage.getItem('oj_user');
+    const token = localStorage.getItem('oj_token');
+    if (storedUser && token) {
+      try {
+        setUser(JSON.parse(storedUser));
+      } catch {
+        localStorage.removeItem('oj_user');
+        localStorage.removeItem('oj_token');
+      }
     }
-    return response.data;
+    setIsLoading(false);
+  }, []);
+
+  const persistSession = (res: ApiResponse<LoginResponse>) => {
+    if (res.success && res.data) {
+      localStorage.setItem('oj_token', res.data.token);
+      localStorage.setItem('oj_user', JSON.stringify(res.data.user));
+      setUser(res.data.user);
+    }
   };
 
-  const register = async (data: RegisterRequest): Promise<ApiResponse<AuthResponse>> => {
-    const response = await api.post<ApiResponse<AuthResponse>>('/auth/register', data);
-    if (response.data.success && response.data.data) {
-      const { token, user: userData } = response.data.data;
-      localStorage.setItem(storageKeys.token, token);
-      localStorage.setItem(storageKeys.user, JSON.stringify(userData));
-      setUser(userData);
-    }
-    return response.data;
+  const loginWithMpin = async (mobileNumber: string, mpin: string) => {
+    const { data } = await api.post<ApiResponse<LoginResponse>>('/auth/mpin/login', { mobileNumber, mpin });
+    persistSession(data);
+    return data;
+  };
+
+  const loginStaff = async (email: string, password: string) => {
+    const { data } = await api.post<ApiResponse<LoginResponse>>('/auth/staff/login', { email, password });
+    persistSession(data);
+    return data;
   };
 
   const logout = () => {
-    localStorage.removeItem(storageKeys.token);
-    localStorage.removeItem(storageKeys.user);
+    api.post('/auth/logout').catch(() => {});
+    localStorage.removeItem('oj_token');
+    localStorage.removeItem('oj_user');
     setUser(null);
-    window.location.href = '/login';
+    window.location.href = '/welcome';
   };
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated: !!user, isLoading: false, login, register, logout }}>
+    <AuthContext.Provider value={{ user, isAuthenticated: !!user, isLoading, loginWithMpin, loginStaff, logout }}>
       {children}
     </AuthContext.Provider>
   );
 }
 
 export function useAuth() {
-  const context = useContext(AuthContext);
-  if (!context) throw new Error('useAuth must be used within AuthProvider');
-  return context;
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
+  return ctx;
 }
-

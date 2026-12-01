@@ -5,141 +5,376 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using WmBanking.Api.Data;
 using WmBanking.Api.DTOs;
+using WmBanking.Api.Interfaces;
 using WmBanking.Api.Models;
+using WmBanking.Api.Services;
 
 namespace WmBanking.Api.Controllers;
 
-[Authorize]
 [ApiController]
-[Route("api/support/tickets")]
-public sealed class SupportController(ApplicationDbContext db, UserManager<ApplicationUser> userManager) : ControllerBase
+[Authorize]
+public sealed class SupportController : ControllerBase
 {
-    [HttpGet]
-    public async Task<ActionResult<ApiResponse<IReadOnlyList<TicketResponse>>>> GetMine(CancellationToken cancellationToken)
+    private readonly ApplicationDbContext _db;
+    private readonly UserManager<ApplicationUser> _userManager;
+    private readonly SecurityService _security;
+    private readonly IAISupportService _ai;
+
+    public SupportController(
+        ApplicationDbContext db,
+        UserManager<ApplicationUser> userManager,
+        SecurityService security,
+        IAISupportService ai)
     {
-        var tickets = await db.SupportTickets.AsNoTracking()
-            .Include(ticket => ticket.Messages)
-            .Where(ticket => ticket.UserId == UserId)
-            .OrderByDescending(ticket => ticket.UpdatedAt)
-            .ToListAsync(cancellationToken);
-        return Ok(ApiResponse<IReadOnlyList<TicketResponse>>.SuccessResponse(tickets.Select(ToResponse).ToList()));
+        _db = db;
+        _userManager = userManager;
+        _security = security;
+        _ai = ai;
     }
 
-    [HttpPost]
-    public async Task<ActionResult<ApiResponse<TicketResponse>>> Create(
-        CreateTicketRequest request, CancellationToken cancellationToken)
+    public record CreateTicketRequest(
+        string Subject,
+        string Category,
+        string Description,
+        string Priority = "Medium",
+        Guid? RelatedApplicationId = null
+    );
+
+    [HttpPost("api/support/tickets")]
+    public async Task<IActionResult> CreateTicket([FromBody] CreateTicketRequest req, CancellationToken ct)
     {
-        if (request.ApplicationId.HasValue && !await db.BankingApplications.AnyAsync(
-                application => application.Id == request.ApplicationId && application.UserId == UserId, cancellationToken))
-            return BadRequest(ApiResponse<TicketResponse>.ErrorResponse("The application does not belong to this account."));
+        if (string.IsNullOrWhiteSpace(req.Subject) || string.IsNullOrWhiteSpace(req.Description))
+            return BadRequest(ApiResponse<object>.Fail("Subject and description are required."));
+
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var user = await _userManager.FindByIdAsync(userId);
+        var customer = await _db.Customers.FirstOrDefaultAsync(c => c.ApplicationUserId == userId, ct);
+        if (user is null || customer is null) return BadRequest(ApiResponse<object>.Fail("Customer profile not found."));
+
+        var count = await _db.SupportTickets.CountAsync(ct);
+        var ticketNum = $"OB-SUP-{DateTime.UtcNow.Year}-{(641 + count):D5}";
 
         var ticket = new SupportTicket
         {
-            UserId = UserId,
-            TicketNumber = $"TKT-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(10000, 99999)}",
-            Category = request.Category.Trim(),
-            Subject = request.Subject.Trim(),
-            Description = request.Description.Trim(),
-            Priority = request.Priority,
-            ApplicationId = request.ApplicationId
+            TicketNumber = ticketNum,
+            CustomerId = customer.CustomerId,
+            UserId = userId,
+            Subject = req.Subject.Trim(),
+            Category = string.IsNullOrWhiteSpace(req.Category) ? "General" : req.Category.Trim(),
+            Description = req.Description.Trim(),
+            Priority = req.Priority is "Low" or "Medium" or "High" or "Critical" ? req.Priority : "Medium",
+            Status = "Open",
+            RelatedApplicationId = req.RelatedApplicationId,
         };
-        ticket.Messages.Add(new TicketMessage
+
+        _db.SupportTickets.Add(ticket);
+        var customerMsg = new TicketMessage
         {
-            TicketId = ticket.Id, SenderId = UserId, SenderName = User.Identity?.Name ?? "Customer",
-            SenderRole = "Customer", Content = ticket.Description
+            TicketId = ticket.TicketId,
+            SenderUserId = userId,
+            SenderName = user.FullName,
+            SenderRole = "Customer",
+            Message = ticket.Description,
+            IsInternalNote = false,
+        };
+        _db.TicketMessages.Add(customerMsg);
+        await _db.SaveChangesAsync(ct);
+
+        // Run Multi-Agent AI Copilot automatically so the customer receives an instant intelligent reply
+        await RunAutoAiReplyAsync(ticket, customer.CustomerId, ct);
+
+        await _security.WriteAuditAsync(userId, "SupportTicketCreated", "SupportTicket", ticket.TicketId.ToString());
+
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            ticket.TicketId,
+            ticket.TicketNumber,
+            ticket.Subject,
+            ticket.Category,
+            ticket.Priority,
+            ticket.Status,
+            ticket.CreatedAt
+        }, "Support ticket created and AI Assistant replied."));
+    }
+
+    [HttpGet("api/support/tickets/my")]
+    public async Task<IActionResult> GetMyTickets(CancellationToken ct)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var list = await _db.SupportTickets
+            .AsNoTracking()
+            .Where(t => t.UserId == userId)
+            .OrderByDescending(t => t.UpdatedAt)
+            .Select(t => new
+            {
+                t.TicketId,
+                t.TicketNumber,
+                t.Subject,
+                t.Category,
+                t.Priority,
+                t.Status,
+                t.RelatedApplicationId,
+                t.CreatedAt,
+                t.UpdatedAt
+            }).ToListAsync(ct);
+
+        return Ok(ApiResponse<object>.Ok(list));
+    }
+
+    [HttpGet("api/support/tickets/{ticketId:guid}")]
+    public async Task<IActionResult> GetCustomerTicketDetail(Guid ticketId, CancellationToken ct)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var ticket = await _db.SupportTickets.AsNoTracking().FirstOrDefaultAsync(t => t.TicketId == ticketId && t.UserId == userId, ct);
+        if (ticket is null) return NotFound(ApiResponse<object>.Fail("Ticket not found."));
+
+        // Customers must NEVER see internal staff notes
+        var messages = await _db.TicketMessages
+            .AsNoTracking()
+            .Where(m => m.TicketId == ticketId && !m.IsInternalNote)
+            .OrderBy(m => m.SentAt)
+            .Select(m => new
+            {
+                m.MessageId,
+                m.SenderName,
+                m.SenderRole,
+                m.Message,
+                m.SentAt
+            }).ToListAsync(ct);
+
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            ticket.TicketId,
+            ticket.TicketNumber,
+            ticket.Subject,
+            ticket.Category,
+            ticket.Description,
+            ticket.Priority,
+            ticket.Status,
+            ticket.CreatedAt,
+            ticket.UpdatedAt,
+            messages
+        }));
+    }
+
+    public record TicketReplyRequest(string Message);
+
+    [HttpPost("api/support/tickets/{ticketId:guid}/messages")]
+    public async Task<IActionResult> CustomerReply(Guid ticketId, [FromBody] TicketReplyRequest req, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(req.Message))
+            return BadRequest(ApiResponse<object>.Fail("Message cannot be empty."));
+
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var userName = User.FindFirstValue(ClaimTypes.Name) ?? "Customer";
+        var ticket = await _db.SupportTickets.FirstOrDefaultAsync(t => t.TicketId == ticketId && t.UserId == userId, ct);
+        if (ticket is null) return NotFound();
+
+        _db.TicketMessages.Add(new TicketMessage
+        {
+            TicketId = ticketId,
+            SenderUserId = userId,
+            SenderName = userName,
+            SenderRole = "Customer",
+            Message = req.Message.Trim(),
+            IsInternalNote = false,
         });
-        db.SupportTickets.Add(ticket);
-        await db.SaveChangesAsync(cancellationToken);
-        return CreatedAtAction(nameof(GetMine), null,
-            ApiResponse<TicketResponse>.SuccessResponse(ToResponse(ticket), "Support ticket created."));
+
+        if (ticket.Status == "WaitingForCustomer") ticket.Status = "InProgress";
+        ticket.UpdatedAt = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync(ct);
+
+        // Auto-reply via Multi-Agent AI Orchestrator
+        await RunAutoAiReplyAsync(ticket, ticket.CustomerId, ct);
+
+        return Ok(ApiResponse<object>.Ok(new { sent = true }, "Reply sent."));
     }
 
-    [HttpGet("agent")]
-    [Authorize(Roles = "SupportAgent,Admin")]
-    public async Task<ActionResult<ApiResponse<IReadOnlyList<TicketResponse>>>> GetAgentQueue(
-        CancellationToken cancellationToken)
+    private async Task RunAutoAiReplyAsync(SupportTicket ticket, Guid customerId, CancellationToken ct)
     {
-        var tickets = await db.SupportTickets.AsNoTracking()
-            .Include(ticket => ticket.Messages)
-            .OrderByDescending(ticket => ticket.UpdatedAt)
-            .ToListAsync(cancellationToken);
-        return Ok(ApiResponse<IReadOnlyList<TicketResponse>>.SuccessResponse(tickets.Select(ToResponse).ToList()));
-    }
+        var messages = await _db.TicketMessages
+            .Where(m => m.TicketId == ticket.TicketId)
+            .OrderBy(m => m.SentAt)
+            .ToListAsync(ct);
 
-    [HttpPost("{id:guid}/messages")]
-    public async Task<ActionResult<ApiResponse<TicketMessageResponse>>> AddMessage(
-        Guid id, AddTicketMessageRequest request, CancellationToken cancellationToken)
-    {
-        var ticket = await db.SupportTickets.FirstOrDefaultAsync(
-            item => item.Id == id && item.UserId == UserId, cancellationToken);
-        if (ticket is null)
-            return NotFound(ApiResponse<TicketMessageResponse>.ErrorResponse("Support ticket was not found."));
-        if (ticket.Status is TicketStatus.Closed or TicketStatus.Resolved)
-            return Conflict(ApiResponse<TicketMessageResponse>.ErrorResponse("This ticket is no longer accepting messages."));
+        var relatedApp = ticket.RelatedApplicationId.HasValue
+            ? await _db.ProductApplications.FirstOrDefaultAsync(a => a.ApplicationId == ticket.RelatedApplicationId.Value, ct)
+            : await _db.ProductApplications.Where(a => a.CustomerId == customerId).OrderByDescending(a => a.LastUpdatedAt).FirstOrDefaultAsync(ct);
 
-        var user = await userManager.GetUserAsync(User);
-        var message = new TicketMessage
+        var relatedDocs = await _db.KycDocuments.Where(d => d.CustomerId == customerId).ToListAsync(ct);
+
+        var aiResult = await _ai.AnalyzeTicketAsync(ticket, messages, relatedApp, relatedDocs, "Professional", "SYSTEM-MULTI-AGENT", ct);
+
+        _db.TicketMessages.Add(new TicketMessage
         {
-            TicketId = id, SenderId = UserId, SenderName = user?.FullName ?? "Customer",
-            SenderRole = user?.Role ?? "Customer", Content = request.Content.Trim()
-        };
-        ticket.UpdatedAt = DateTimeOffset.UtcNow;
-        ticket.Status = TicketStatus.Open;
-        db.TicketMessages.Add(message);
-        await db.SaveChangesAsync(cancellationToken);
-        return Ok(ApiResponse<TicketMessageResponse>.SuccessResponse(ToResponse(message), "Message added."));
+            TicketId = ticket.TicketId,
+            SenderUserId = "SYSTEM-AI",
+            SenderName = "OneBank AI Assistant",
+            SenderRole = "AI Assistant",
+            Message = aiResult.SuggestedResponse,
+            IsInternalNote = false,
+            SentAt = DateTime.UtcNow,
+        });
+
+        ticket.Status = aiResult.Urgency == "High" ? "Escalated" : "WaitingForCustomer";
+        ticket.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync(ct);
     }
 
-    [HttpPost("{id:guid}/status")]
-    [Authorize(Roles = "SupportAgent,Admin")]
-    public async Task<ActionResult<ApiResponse<TicketResponse>>> UpdateStatus(
-        Guid id, UpdateTicketStatusRequest request, CancellationToken cancellationToken)
+    // =====================================================
+    // STAFF SUPPORT ENDPOINTS (SupportAgent & Admin)
+    // =====================================================
+
+    [HttpGet("api/staff/tickets")]
+    [Authorize(Roles = "KycReviewer,KycAgent,SupportAgent,Admin")]
+    public async Task<IActionResult> GetAllTickets([FromQuery] string? status, [FromQuery] string? priority, CancellationToken ct)
     {
-        var ticket = await db.SupportTickets.Include(item => item.Messages)
-            .FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
-        if (ticket is null)
-            return NotFound(ApiResponse<TicketResponse>.ErrorResponse("Support ticket was not found."));
-        ticket.Status = request.Status;
-        ticket.UpdatedAt = DateTimeOffset.UtcNow;
-        db.Notifications.Add(new Notification
+        var query = from t in _db.SupportTickets.AsNoTracking()
+                    join c in _db.Customers.AsNoTracking() on t.CustomerId equals c.CustomerId
+                    select new { t, customerName = $"{c.FirstName} {c.LastName}" };
+
+        if (!string.IsNullOrWhiteSpace(status) && !status.Equals("All", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(x => x.t.Status == status);
+
+        if (!string.IsNullOrWhiteSpace(priority) && !priority.Equals("All", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(x => x.t.Priority == priority);
+
+        var items = await query
+            .OrderByDescending(x => x.t.UpdatedAt)
+            .Select(x => new
+            {
+                x.t.TicketId,
+                x.t.TicketNumber,
+                x.t.Subject,
+                x.t.Category,
+                x.t.Priority,
+                x.t.Status,
+                x.customerName,
+                x.t.RelatedApplicationId,
+                x.t.AssignedAgentId,
+                x.t.CreatedAt,
+                x.t.UpdatedAt
+            }).ToListAsync(ct);
+
+        return Ok(ApiResponse<object>.Ok(items));
+    }
+
+    [HttpGet("api/staff/tickets/{ticketId:guid}")]
+    [Authorize(Roles = "KycReviewer,KycAgent,SupportAgent,Admin")]
+    public async Task<IActionResult> GetStaffTicketDetail(Guid ticketId, CancellationToken ct)
+    {
+        var ticket = await _db.SupportTickets.AsNoTracking().FirstOrDefaultAsync(t => t.TicketId == ticketId, ct);
+        if (ticket is null) return NotFound();
+
+        var customer = await _db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.CustomerId == ticket.CustomerId, ct);
+        var messages = await _db.TicketMessages
+            .AsNoTracking()
+            .Where(m => m.TicketId == ticketId)
+            .OrderBy(m => m.SentAt)
+            .ToListAsync(ct);
+
+        var relatedApp = ticket.RelatedApplicationId.HasValue
+            ? await _db.ProductApplications
+                .AsNoTracking()
+                .Where(a => a.ApplicationId == ticket.RelatedApplicationId.Value)
+                .Select(a => new { a.ApplicationId, a.ApplicationReference, a.ProductName, a.Status, a.RequestedAmount })
+                .FirstOrDefaultAsync(ct)
+            : null;
+
+        return Ok(ApiResponse<object>.Ok(new
         {
+            ticket,
+            customerName = customer is not null ? $"{customer.FirstName} {customer.LastName}" : "Customer",
+            relatedApp,
+            messages
+        }));
+    }
+
+    [HttpPost("api/staff/tickets/{ticketId:guid}/messages")]
+    [Authorize(Roles = "KycReviewer,KycAgent,SupportAgent,Admin")]
+    public async Task<IActionResult> StaffReply(Guid ticketId, [FromBody] TicketReplyRequest req, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(req.Message))
+            return BadRequest(ApiResponse<object>.Fail("Reply cannot be empty."));
+
+        var agentId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var agentName = User.FindFirstValue(ClaimTypes.Name) ?? "Support Agent";
+        var ticket = await _db.SupportTickets.FirstOrDefaultAsync(t => t.TicketId == ticketId, ct);
+        if (ticket is null) return NotFound();
+
+        _db.TicketMessages.Add(new TicketMessage
+        {
+            TicketId = ticketId,
+            SenderUserId = agentId,
+            SenderName = agentName,
+            SenderRole = User.FindFirstValue(ClaimTypes.Role) ?? "SupportAgent",
+            Message = req.Message.Trim(),
+            IsInternalNote = false,
+        });
+
+        ticket.AssignedAgentId ??= agentId;
+        ticket.Status = "WaitingForCustomer";
+        ticket.UpdatedAt = DateTime.UtcNow;
+
+        _db.Notifications.Add(new Notification
+        {
+            CustomerId = ticket.CustomerId,
             UserId = ticket.UserId,
-            Title = "Support ticket updated",
-            Message = $"Your ticket {ticket.TicketNumber} is now {ticket.Status}.",
-            Type = "SupportReply",
-            LinkUrl = "/customer/support"
+            Title = $"Support Reply: {ticket.TicketNumber}",
+            Message = $"An agent replied to your ticket \"{ticket.Subject}\".",
+            NotificationType = "SupportReply"
         });
-        await db.SaveChangesAsync(cancellationToken);
-        return Ok(ApiResponse<TicketResponse>.SuccessResponse(ToResponse(ticket), "Ticket status updated."));
+
+        await _db.SaveChangesAsync(ct);
+        await _security.WriteAuditAsync(agentId, "SupportAgentReplied", "SupportTicket", ticketId.ToString());
+        return Ok(ApiResponse<object>.Ok(new { sent = true }, "Response sent to customer."));
     }
 
-    [HttpPost("{id:guid}/ai-assistance")]
-    [Authorize(Roles = "SupportAgent,Admin")]
-    public async Task<ActionResult<ApiResponse<AiAssistanceResponse>>> GetAiAssistance(
-        Guid id, CancellationToken cancellationToken)
+    [HttpPost("api/staff/tickets/{ticketId:guid}/internal-notes")]
+    [Authorize(Roles = "KycReviewer,KycAgent,SupportAgent,Admin")]
+    public async Task<IActionResult> AddInternalNote(Guid ticketId, [FromBody] TicketReplyRequest req, CancellationToken ct)
     {
-        var ticket = await db.SupportTickets.AsNoTracking().FirstOrDefaultAsync(
-            item => item.Id == id, cancellationToken);
-        if (ticket is null)
-            return NotFound(ApiResponse<AiAssistanceResponse>.ErrorResponse("Support ticket was not found."));
+        if (string.IsNullOrWhiteSpace(req.Message))
+            return BadRequest(ApiResponse<object>.Fail("Note cannot be empty."));
 
-        var urgency = ticket.Priority is TicketPriority.Critical or TicketPriority.High ? "High" : "Medium";
-        var sentiment = ticket.Description.Contains("urgent", StringComparison.OrdinalIgnoreCase) ? "Negative" : "Neutral";
-        var result = new AiAssistanceResponse(
-            Guid.NewGuid(), ticket.Id, $"Customer needs help with: {ticket.Subject}.",
-            sentiment, urgency, "Urgency is based on ticket priority and wording.",
-            "Thank you for contacting OneJourney. We are reviewing your request and will update you shortly.",
-            ["Review the customer's account and application context.", "Respond with the next concrete step.", "Set a follow-up reminder if more information is required."],
-            DateTimeOffset.UtcNow);
-        return Ok(ApiResponse<AiAssistanceResponse>.SuccessResponse(result, "AI assistance generated."));
+        var agentId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var agentName = User.FindFirstValue(ClaimTypes.Name) ?? "Support Agent";
+        var ticket = await _db.SupportTickets.FirstOrDefaultAsync(t => t.TicketId == ticketId, ct);
+        if (ticket is null) return NotFound();
+
+        _db.TicketMessages.Add(new TicketMessage
+        {
+            TicketId = ticketId,
+            SenderUserId = agentId,
+            SenderName = agentName,
+            SenderRole = "InternalNote",
+            Message = req.Message.Trim(),
+            IsInternalNote = true,
+        });
+
+        await _db.SaveChangesAsync(ct);
+        await _security.WriteAuditAsync(agentId, "SupportInternalNoteAdded", "SupportTicket", ticketId.ToString());
+        return Ok(ApiResponse<object>.Ok(new { saved = true }, "Internal note added."));
     }
 
-    private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
-    private static TicketResponse ToResponse(SupportTicket ticket) => new(
-        ticket.Id, ticket.TicketNumber, ticket.Category, ticket.Subject, ticket.Description, ticket.Status, ticket.Priority,
-        ticket.ApplicationId, ticket.CreatedAt, ticket.UpdatedAt, ticket.Messages.OrderBy(message => message.SentAt)
-            .Select(ToResponse).ToList());
-    private static TicketMessageResponse ToResponse(TicketMessage message) => new(
-        message.Id, message.TicketId, message.SenderId, message.SenderName, message.SenderRole,
-        message.Content, message.SentAt);
+    public record UpdateTicketStatusRequest(string Status);
+
+    [HttpPatch("api/staff/tickets/{ticketId:guid}/status")]
+    [Authorize(Roles = "KycReviewer,KycAgent,SupportAgent,Admin")]
+    public async Task<IActionResult> UpdateTicketStatus(Guid ticketId, [FromBody] UpdateTicketStatusRequest req, CancellationToken ct)
+    {
+        var agentId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var ticket = await _db.SupportTickets.FirstOrDefaultAsync(t => t.TicketId == ticketId, ct);
+        if (ticket is null) return NotFound();
+
+        var prev = ticket.Status;
+        ticket.Status = req.Status;
+        ticket.UpdatedAt = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync(ct);
+        await _security.WriteAuditAsync(agentId, "TicketStatusChanged", "SupportTicket", ticketId.ToString(), $"{prev} -> {req.Status}");
+        return Ok(ApiResponse<object>.Ok(new { ticket.Status }, "Ticket status updated."));
+    }
 }
+

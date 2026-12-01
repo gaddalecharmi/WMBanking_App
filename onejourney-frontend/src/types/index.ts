@@ -1,31 +1,3 @@
-// === Auth Types ===
-export interface LoginRequest {
-  email: string;
-  password: string;
-}
-
-export interface RegisterRequest {
-  fullName: string;
-  email: string;
-  phoneNumber: string;
-  password: string;
-  confirmPassword: string;
-  acceptTerms: boolean;
-}
-
-export interface AuthResponse {
-  token: string;
-  user: User;
-}
-
-export interface User {
-  id: string;
-  fullName: string;
-  email: string;
-  role: 'Customer' | 'SupportAgent' | 'Admin';
-}
-
-// === API Response ===
 export interface ApiResponse<T> {
   success: boolean;
   message: string;
@@ -33,169 +5,100 @@ export interface ApiResponse<T> {
   errors: string[];
 }
 
-// === Customer Profile ===
-export interface CustomerProfile {
+export interface User {
   id: string;
-  userId: string;
   fullName: string;
   email: string;
-  phoneNumber: string;
-  address: string;
-  city: string;
-  state: string;
-  zipCode: string;
-  dateOfBirth: string;
-  profileCompletionPercentage: number;
+  role: 'Customer' | 'KycReviewer' | 'KycAgent' | 'SupportAgent' | 'Admin';
+  mobileNumber?: string;
 }
 
-// === Banking Products ===
-export interface BankingProduct {
-  id: string;
-  name: string;
-  description: string;
-  category: string;
-  benefits: string[];
-  eligibility: string[];
-  requiredDocuments: string[];
-  interestRate?: string;
-  imageUrl?: string;
-  isActive: boolean;
+export interface LoginResponse {
+  token: string;
+  user: User;
 }
 
-// === Applications ===
-export type ApplicationStatus =
-  | 'Draft'
-  | 'Submitted'
-  | 'UnderReview'
-  | 'ActionRequired'
-  | 'Approved'
-  | 'Rejected';
-
-export interface BankingApplication {
-  id: string;
-  referenceNumber: string;
-  productId: string;
-  productName: string;
-  status: ApplicationStatus;
-  submittedAt: string;
-  updatedAt: string;
-  personalDetails: Record<string, string>;
-  productSpecificDetails: Record<string, string>;
-  declarations: Record<string, boolean>;
-  reviewerNotes?: string;
-  decisionReason?: string;
+export interface BankAccountSummary {
+  accountId: string;
+  accountReference: string;
+  maskedAccountNumber: string;
+  accountType: string;
+  branch: string;
+  accountStatus: string;
+  activatedAt?: string;
 }
 
-// === KYC Documents ===
-export type DocumentStatus =
-  | 'NotUploaded'
-  | 'Uploaded'
-  | 'UnderVerification'
-  | 'Verified'
-  | 'Rejected'
-  | 'ResubmissionRequired';
+export interface DiscoveredAccount {
+  accountId: string;
+  maskedAccountNumber: string;
+  accountType: string;
+  branch: string;
+  isAlreadyRegistered: boolean;
+}
 
-export interface KycDocument {
-  id: string;
+export interface AccountDiscoveryResponse {
+  customerName: string;
+  accounts: DiscoveredAccount[];
+}
+
+export interface ApplicationSummary {
   applicationId: string;
-  documentType: string;
-  fileName: string;
-  fileSize: number;
-  status: DocumentStatus;
-  uploadedAt: string;
-  verifiedAt?: string;
-  rejectionReason?: string;
+  applicationReference: string;
+  accountType: string;
+  applicationStatus: string;
+  submittedAt?: string;
+  lastUpdatedAt: string;
 }
 
-// === Application Status History ===
-export interface StatusHistoryEntry {
-  id: string;
+export interface TimelineEntry {
+  step: string;
+  label: string;
+  status: 'completed' | 'current' | 'pending';
+  completedAt?: string;
+  description?: string;
+}
+
+export interface ApplicationStatusDetail {
   applicationId: string;
-  fromStatus: ApplicationStatus | null;
-  toStatus: ApplicationStatus;
-  changedAt: string;
-  changedBy: string;
-  reason?: string;
+  applicationReference: string;
+  accountType: string;
+  maskedMobile: string;
+  status: string;
+  statusLabel: string;
+  nextAction?: string;
+  staffMessage?: string;
+  submittedAt?: string;
+  lastUpdatedAt: string;
+  timeline: TimelineEntry[];
 }
 
-// === Notifications ===
-export type NotificationType =
-  | 'ApplicationUpdate'
-  | 'DocumentUpdate'
-  | 'SupportReply'
-  | 'ActionRequired'
-  | 'General';
-
-export interface Notification {
-  id: string;
+export interface NotificationItem {
+  notificationId: string;
   title: string;
   message: string;
-  type: NotificationType;
+  notificationType: string;
   isRead: boolean;
   createdAt: string;
-  linkUrl?: string;
 }
 
-// === Support Tickets ===
-export type TicketStatus =
-  | 'Open'
-  | 'InProgress'
-  | 'WaitingForCustomer'
-  | 'Escalated'
-  | 'Resolved'
-  | 'Closed';
-
-export type TicketPriority = 'Low' | 'Medium' | 'High' | 'Critical';
-
-export interface SupportTicket {
-  id: string;
-  ticketNumber: string;
-  subject: string;
-  description: string;
-  status: TicketStatus;
-  priority: TicketPriority;
-  applicationId?: string;
-  applicationReference?: string;
-  createdAt: string;
-  updatedAt: string;
-  assignedAgentId?: string;
-  assignedAgentName?: string;
+export interface AppointmentSlot {
+  date: string;
+  startTime: string;
+  endTime: string;
+  isAvailable: boolean;
 }
 
-export interface TicketMessage {
-  id: string;
-  ticketId: string;
-  senderId: string;
-  senderName: string;
-  senderRole: 'Customer' | 'SupportAgent' | 'Admin';
-  content: string;
-  sentAt: string;
-}
-
-// === AI Assistance ===
-export interface AiAssistanceResult {
-  id: string;
-  ticketId: string;
-  summary: string;
-  sentiment: {
-    label: 'Positive' | 'Neutral' | 'Negative';
-    urgency: 'Low' | 'Medium' | 'High';
-    reason: string;
-  };
-  suggestedResponse: string;
-  nextBestActions: {
-    action: string;
-    reason: string;
-  }[];
-  generatedAt: string;
-  requestedByAgentId: string;
-  requestedByAgentName?: string;
-}
-
-// === Navigation ===
-export interface NavItem {
-  label: string;
-  path: string;
-  icon: string;
-  badge?: number;
+export interface StaffAppointment {
+  appointmentId: string;
+  applicationId: string;
+  applicationReference: string;
+  accountType: string;
+  applicationStatus: string;
+  applicantName: string;
+  maskedMobile: string;
+  appointmentDate: string;
+  startTime: string;
+  endTime: string;
+  timeZone: string;
+  appointmentStatus: string;
 }

@@ -1,45 +1,57 @@
 using Microsoft.AspNetCore.Identity;
 using System.Text.Json.Serialization;
 using Serilog;
+using Serilog.Events;
 using WmBanking.Api.Extensions;
 using WmBanking.Api.Middleware;
 using WmBanking.Api.Models;
+using WmBanking.Api.Services;
 
-// ----- Configure Serilog early -----
 Log.Logger = new LoggerConfiguration()
-    .MinimumLevel.Debug()
+    .MinimumLevel.Information()
+    .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
+    .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
+    .MinimumLevel.Override("System.Net.Http.HttpClient", LogEventLevel.Warning)
     .WriteTo.Console()
     .WriteTo.File("Logs/log-.txt", rollingInterval: RollingInterval.Day)
     .Enrich.FromLogContext()
     .CreateLogger();
 
+// Load WmBanking.Api/.env if present (so OPENROUTER_API_KEY or AiSupport__ApiKey can be set in .env)
+var envPath = Path.Combine(Directory.GetCurrentDirectory(), ".env");
+if (File.Exists(envPath))
+{
+    foreach (var rawLine in File.ReadAllLines(envPath))
+    {
+        var line = rawLine.Trim();
+        if (string.IsNullOrEmpty(line) || line.StartsWith('#')) continue;
+        var eq = line.IndexOf('=');
+        if (eq <= 0) continue;
+        var k = line[..eq].Trim();
+        var v = line[(eq + 1)..].Trim().Trim('"');
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(k)))
+            Environment.SetEnvironmentVariable(k, v);
+    }
+}
+
 try
 {
-    Log.Information("Starting OneJourney Banking API...");
+    Log.Information("Starting EaseBanking API...");
 
     var builder = WebApplication.CreateBuilder(args);
-
-    // Use Serilog as the logging provider
     builder.Host.UseSerilog();
 
-    // ----- Register services via extension methods -----
     builder.Services.AddApplicationServices(builder.Configuration);
     builder.Services.AddSwaggerServices();
     builder.Services.AddControllers()
-        .AddJsonOptions(options =>
-            options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+        .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     builder.Services.AddEndpointsApiExplorer();
-
-    var allowedOrigins = builder.Configuration
-        .GetSection("Cors:AllowedOrigins")
-        .Get<string[]>()
-        ?? throw new InvalidOperationException("Cors:AllowedOrigins is not configured.");
 
     builder.Services.AddCors(options =>
     {
-        options.AddPolicy("ConfiguredOrigins", policy =>
+        options.AddPolicy("AllowFrontend", policy =>
         {
-            policy.WithOrigins(allowedOrigins)
+            policy.WithOrigins("http://localhost:5173")
                   .AllowAnyHeader()
                   .AllowAnyMethod()
                   .AllowCredentials();
@@ -48,77 +60,25 @@ try
 
     var app = builder.Build();
 
-    // ----- Seed default roles on startup -----
-    using (var scope = app.Services.CreateScope())
-    {
-        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
-        var roles = app.Configuration
-            .GetSection("Identity:SeedRoles")
-            .Get<string[]>()
-            ?? throw new InvalidOperationException("Identity:SeedRoles is not configured.");
+    // Seed roles and demo data
+    await DemoDataSeeder.SeedAsync(app.Services);
 
-        foreach (var role in roles)
-        {
-            if (!await roleManager.RoleExistsAsync(role))
-            {
-                await roleManager.CreateAsync(new IdentityRole(role));
-                Log.Information("Seeded role: {Role}", role);
-            }
-        }
-
-        var seedUsers = app.Configuration.GetSection("Identity:SeedUsers")
-            .Get<List<SeedUserConfiguration>>() ?? [];
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        foreach (var seedUser in seedUsers)
-        {
-            if (string.IsNullOrWhiteSpace(seedUser.Email) ||
-                string.IsNullOrWhiteSpace(seedUser.Password) ||
-                !roles.Contains(seedUser.Role, StringComparer.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Each Identity:SeedUsers entry requires a valid email, password, and configured role.");
-
-            var user = await userManager.FindByEmailAsync(seedUser.Email);
-            if (user is null)
-            {
-                user = new ApplicationUser
-                {
-                    UserName = seedUser.Email,
-                    Email = seedUser.Email,
-                    FullName = string.IsNullOrWhiteSpace(seedUser.FullName) ? seedUser.Email : seedUser.FullName,
-                    Role = seedUser.Role
-                };
-                var result = await userManager.CreateAsync(user, seedUser.Password);
-                if (!result.Succeeded)
-                    throw new InvalidOperationException(
-                        $"Could not seed {seedUser.Role} user: {string.Join("; ", result.Errors.Select(error => error.Description))}");
-            }
-
-            if (!await userManager.IsInRoleAsync(user, seedUser.Role))
-            {
-                var roleResult = await userManager.AddToRoleAsync(user, seedUser.Role);
-                if (!roleResult.Succeeded)
-                    throw new InvalidOperationException(
-                        $"Could not assign {seedUser.Role} role to {seedUser.Email}.");
-            }
-        }
-    }
-
-    // ----- Configure the HTTP request pipeline -----
     if (app.Environment.IsDevelopment())
     {
         app.UseSwagger();
-        app.UseSwaggerUI(options =>
-        {
-            options.SwaggerEndpoint("/swagger/v1/swagger.json", "OneJourney Banking API v1");
-        });
+        app.UseSwaggerUI(o => o.SwaggerEndpoint("/swagger/v1/swagger.json", "EaseBanking API v1"));
     }
 
     app.UseMiddleware<ExceptionHandlingMiddleware>();
-
-    app.UseHttpsRedirection();
-    app.UseCors("ConfiguredOrigins");
+    app.Use(async (context, next) =>
+    {
+        context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+        context.Response.Headers.Pragma = "no-cache";
+        await next();
+    });
+    app.UseCors("AllowFrontend");
     app.UseAuthentication();
     app.UseAuthorization();
-
     app.MapControllers();
 
     app.Run();

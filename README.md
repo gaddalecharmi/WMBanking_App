@@ -1,175 +1,133 @@
-# OneJourney Banking
+# EaseBanking — OneBank Digital Banking Platform
 
-OneJourney Banking is a React frontend and ASP.NET Core Web API for a banking application journey.
+> **"Banking Made Simple. Every Step Clear."**
 
-## Requirements
+EaseBanking (**OneBank**) is a full-stack Indian digital banking onboarding, product application, KYC verification, and multi-agent AI customer support demonstration platform built with **React + TypeScript + Vite**, **ASP.NET Core 10 Web API**, **Entity Framework Core**, **SQL Server**, and **Google Gemini AI**.
 
-- .NET 10 SDK
-- Node.js 22 LTS
-- SQL Server Express (the current development configuration uses `localhost\SQLEXPRESS`)
+> **DEMO MODE NOTICE**: This is a student/assessment demonstration platform. It is **not** connected to real banking systems, UIDAI, or real payment rails. All accounts, balances, and transactions are fictional.
 
-## Configuration
+---
 
-### Backend secret
+## Architecture & Multi-Agent Flowchart
 
-The JWT signing key is intentionally not stored in source control. Configure it once for this machine:
+```mermaid
+flowchart TD
+    subgraph Client["Frontend (React + TypeScript + Vite :5173)"]
+        W["/welcome Entry Page"]
+        EC["Existing Customer Flow\n(OTP -> Discovery -> Card Last-4 -> MPIN)"]
+        NC["New Customer Video KYC\n(OTP -> Details -> Docs -> IST Slot)"]
+        CP["Customer Portal\n(Dashboard, Action Center, Accounts, PDF Statement,\nProducts, Applications, KYC Vault, Support)"]
+        SP["Staff Portal\n(Bank Reviewer, Video KYC, AI Copilot, Admin Audit)"]
+    end
 
-```powershell
-cd WmBanking.Api
-dotnet user-secrets set "JwtSettings:SecretKey" "<development-secret-at-least-32-characters>"
+    subgraph API["Backend (ASP.NET Core 10 Web API :5038)"]
+        AUTH["Auth & Security Service\n(Identity + JWT + PBKDF2 MPIN/OTP + Lockout)"]
+        ONB["Onboarding & Product Apps\n(Loans, Cards, FD, RD + Status History)"]
+        STORE["IDocumentStorageService\n(Magic-Byte + SHA-256 + Private App_Data)"]
+        AI["Multi-Agent AI Orchestrator\n1. Context & Triage Agent\n2. Gemini Reasoning & Reply Agent\n3. Escalation & Policy Guard"]
+    end
+
+    subgraph Data["Data & External Services"]
+        SQL[("SQL Server\n(EaseBanking DB)")]
+        FS[("Private File Vault\n(App_Data/uploads)")]
+        GEM["Google Gemini API\n(with Local Context Fallback)"]
+    end
+
+    W --> EC & NC
+    CP & SP -->|"Axios + JWT Bearer"| API
+    AUTH & ONB --> SQL
+    STORE --> FS
+    AI -->|"x-goog-api-key"| GEM
+    AI --> SQL
 ```
 
-For CI or production, provide `JwtSettings__SecretKey` through the environment instead.
+---
 
-### Frontend
+## Prerequisites & What Must Be Installed
 
-Copy the example environment file and change values only when your ports differ:
+| Tool | Required Version | Purpose | Download |
+| :--- | :--- | :--- | :--- |
+| **.NET SDK** | `10.0` or later | Runs ASP.NET Core Web API & EF Core CLI | [dotnet.microsoft.com](https://dotnet.microsoft.com/download) |
+| **Node.js (LTS)** | `20.x` or `22.x` | Runs Vite dev server & React build tooling | [nodejs.org](https://nodejs.org/) |
+| **SQL Server** | Express / LocalDB | Stores users, accounts, KYC metadata, tickets, audit logs | [SQL Server Express](https://www.microsoft.com/sql-server/sql-server-downloads) |
+| **EF Core CLI** | `10.0.*` | Applies database migrations (`dotnet ef`) | `dotnet tool install --global dotnet-ef` |
+| **Git** | Latest | Version control | [git-scm.com](https://git-scm.com/) |
+| **AI Key** *(Optional)* | Free tier | Enables live OpenRouter (`openrouter/free`) replies in Support | [openrouter.ai/keys](https://openrouter.ai/keys) |
 
-```powershell
-cd onejourney-frontend
-Copy-Item .env.example .env.local
+---
+
+## Step-by-Step Local Setup Guide
+
+### Step 1: Clone & Inspect Structure
+
+```text
+MiniProject/
+├── WmBanking.Api/            # ASP.NET Core 10 Web API + EF Core + Multi-Agent AI
+├── WmBanking.Api.Tests/      # xUnit Security, Document Validation & AI Tests
+└── onejourney-frontend/      # React + TypeScript + Tailwind CSS + Vite
 ```
 
-## Run locally
+### Step 2: Configure Backend Secrets (`.env` or `user-secrets`)
 
-Start the backend:
+Create `WmBanking.Api/.env` (gitignored) from `.env.example`:
+
+```env
+OPENROUTER_API_KEY=sk-or-v1-your_openrouter_api_key_here
+AiSupport__Model=openrouter/free
+```
+
+*(Alternatively, use `dotnet user-secrets set "AiSupport:ApiKey" "your_key"` inside `WmBanking.Api/`.)*
+
+### Step 3: Apply Database Migrations & Run Backend
 
 ```powershell
 cd WmBanking.Api
 dotnet ef database update
-dotnet run --launch-profile http
+dotnet run
 ```
 
-The backend runs at `http://localhost:5038`.
+The API starts at **`http://localhost:5038`** (Swagger UI at `http://localhost:5038/swagger`) and automatically seeds all demo accounts, fictional balances, products, applications, and tickets.
 
-Start the frontend in a second terminal:
+### Step 4: Configure & Start Frontend
 
 ```powershell
 cd onejourney-frontend
+copy .env.example .env.local
 npm install
 npm run dev
 ```
 
-The frontend runs at `http://localhost:5173`.
+Open **`http://localhost:5173/welcome`** in your browser.
 
-## Available routes
-
-| Route | Access | Purpose |
-|---|---|---|
-| `/` | Public | Landing page |
-| `/customer/products` | Public | Configured product catalog |
-| `/login` | Public | Sign in |
-| `/register` | Public | Create an account |
-| `/help` | Public | Help information |
-| `/customer/dashboard` | Authenticated | Customer overview |
-| `/customer/profile` | Authenticated | Current user profile |
-
-The backend exposes `/api/health`, `/api/products`, `/api/auth/register`, `/api/auth/login`, and `/api/auth/me`.
-Authenticated journey APIs are available for `/api/applications`, application document uploads at
-`/api/applications/{applicationId}/documents`, `/api/support/tickets`, and `/api/notifications`.
-Application requirements are served from `/api/applications/requirements/{productId}`. Customers can
-withdraw eligible applications through `/api/applications/{applicationId}/withdraw` and request a
-representative callback through `/api/callbacks`; support agents can manage `/api/callbacks/queue`.
-Support agents and admins can request provider-free AI triage suggestions at
-`/api/support/tickets/{ticketId}/ai-assistance`.
-
-The frontend includes customer application/document pages at `/customer/apply/{productId}`,
-`/customer/applications`, and `/customer/support`. Support agents and admins use `/agent`
-to manage the ticket queue, update ticket status, and generate AI assistance. Agent accounts
-must be assigned the `SupportAgent` or `Admin` Identity role by an administrator; public
-registration always creates the safer `Customer` role.
-
-### Create development role accounts
-
-Public registration intentionally cannot choose a privileged role. To create local
-development accounts, set the credentials as user secrets (never commit these values):
+### Step 5: Run Automated Security & AI Tests
 
 ```powershell
-cd WmBanking.Api
-dotnet user-secrets set "Identity:SeedUsers:0:Email" "agent@onejourney.local"
-dotnet user-secrets set "Identity:SeedUsers:0:FullName" "Support Agent"
-dotnet user-secrets set "Identity:SeedUsers:0:Role" "SupportAgent"
-dotnet user-secrets set "Identity:SeedUsers:0:Password" "AgentPass1!"
-
-dotnet user-secrets set "Identity:SeedUsers:1:Email" "admin@onejourney.local"
-dotnet user-secrets set "Identity:SeedUsers:1:FullName" "Bank Administrator"
-dotnet user-secrets set "Identity:SeedUsers:1:Role" "Admin"
-dotnet user-secrets set "Identity:SeedUsers:1:Password" "AdminPass1!"
-dotnet run --launch-profile http
+dotnet test WmBanking.Api.Tests
 ```
 
-Then open `/login` and use either seeded account. The customer registration page
-always creates a `Customer`; this prevents users from granting themselves agent or
-administrator access.
+---
 
-Application forms now vary by product and use Indian-oriented onboarding fields:
+## Demo Accounts & Test Credentials
 
-- Everyday Banking and Smart Saver collect identity, address history, nationality,
-  residency status, PAN, KYC consent, Indian state/city, PIN code, residential status, income, source of funds, and
-  account/savings purpose.
-- Personal Loan collects loan purpose, amount, term, employment, income, household costs,
-  dependants, and existing debt commitments.
-- Credit Card collects card purpose, requested limit, repayment plan, employment, income,
-  household costs, dependants, and existing credit commitments.
+> **Demo OTP**: `123456` for all mobile verification screens.
 
-Mandatory document types are configured once in `appsettings.json`, exposed by the API, rendered
-by the frontend, and enforced before submission. Account and saver applications require proof of
-identity and address. Loans and credit cards additionally require proof of income and bank
-statements. PAN, PIN code, and Indian mobile number formats are validated server-side.
+| Role | Name | Login Identifier | Credential / MPIN | Portal Access |
+| :--- | :--- | :--- | :--- | :--- |
+| **Customer (Active)** | Kiran Verma | Mobile: `9988776655` | MPIN: `258046` | `/dashboard`, `/accounts`, `/products`, `/applications`, `/kyc-documents`, `/support`, `/profile` |
+| **Existing Customer (Unlinked)** | Rahul Sharma | Mobile: `9876543210` | Card Last-4: `7891` or `3456` | Test `/existing-customer` registration flow |
+| **KYC / Bank Reviewer** | Neha Kapoor | `reviewer@onebank.demo` | `Reviewer@123` | `/staff/applications`, `/staff/video-kyc`, `/staff/support` |
+| **Video KYC Agent** | Priya Mehta | `agent@onebank.demo` | `Agent@123` | `/staff/applications`, `/staff/video-kyc`, `/staff/support` |
+| **Admin** | Vikram Singh | `admin@onebank.demo` | `Admin@123` | Full Staff Portal + `/staff/audit` |
 
-These are application workflow controls, not a production KYC approval. A production launch still
-requires a regulated KYC/CKYC provider, PAN verification, document/OCR checks, credit bureau,
-SMS/email, cloud object storage, and a telephony provider. Those credentials must be supplied
-through environment variables or a secret manager; none are hardcoded.
+---
 
-Indian compliance references to review before production approval:
+## Key Capabilities Implemented
 
-- [RBI Master Direction - Know Your Customer](https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=11566)
-- [RBI Digital Lending Guidelines](https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=12385)
-- [Digital Personal Data Protection Act, 2023](https://www.meity.gov.in/content/digital-personal-data-protection-act-2023)
-
-Registration passwords must be at least eight characters and include an uppercase letter,
-lowercase letter, number, and special character (for example `ValidPass1!`).
-
-## Validation
-
-```powershell
-cd WmBanking.Api
-dotnet build
-dotnet ef migrations list
-
-cd ..\onejourney-frontend
-npm run build
-npm run lint
-
-cd ..
-dotnet test WmBanking.Api.Tests\WmBanking.Api.Tests.csproj --configuration Release
-```
-
-## Project structure
-
-```text
-MiniProject/
-├── .github/
-│   └── workflows/ci.yml
-├── WmBanking.Api/
-│   ├── Controllers/
-│   ├── Data/
-│   ├── DTOs/
-│   ├── Extensions/
-│   ├── Middleware/
-│   ├── Migrations/
-│   └── Models/
-├── WmBanking.Api.Tests/
-└── onejourney-frontend/
-    └── src/
-        ├── components/
-        ├── config/
-        ├── context/
-        ├── lib/
-        ├── pages/
-        ├── services/
-        └── types/
-```
-
-Generated output (`bin`, `obj`, `dist`, logs, and dependencies) is excluded from source control.
+| Module | Highlights |
+| :--- | :--- |
+| **Onboarding** | Existing customer OTP + Account Discovery + Debit Card Last-4 + MPIN + Terms; New customer 7-step Video KYC with `Asia/Kolkata` slot scheduler |
+| **Customer Dashboard** | Time-based greeting, backend-derived **Action Center**, **Account Overview**, mock transactions, **PDF Statement** (`jsPDF`), and Recent Activity |
+| **Products & Applications** | Personal Loan, Credit Card (Classic/Rewards/Travel), Fixed Deposit, Recurring Deposit + Calculators + Eligibility Simulator + Draft saving + Status Timeline |
+| **KYC & Private Storage** | Individual KYC Updation Form + `IDocumentStorageService` with magic-byte (`%PDF`/JPG/PNG) inspection, SHA-256 deduplication, and rejection replacement |
+| **Multi-Agent AI Support** | Automated backend AI reply on every ticket/message + Staff 3-panel **AI Copilot** (Summary, Sentiment, 4-Tone Response, Next-Best Actions) |
+| **Security & Cloud Ready** | PBKDF2 salted hashing for MPIN/OTP, 5-attempt lockout, role-based `[Authorize]`, audit logging, and Azure App Service / Azure SQL / Blob Storage / Key Vault ready |
