@@ -206,8 +206,8 @@ Return ONLY valid JSON matching this exact schema (no markdown fences). Keep sum
             {
                 model,
                 temperature = 0.3,
-                max_tokens = 2000,
-                reasoning = new { effort = "low" },
+                max_tokens = 3500,
+                reasoning = new { effort = "low", exclude = true },
                 response_format = new { type = "json_object" },
                 messages = new[]
                 {
@@ -216,36 +216,50 @@ Return ONLY valid JSON matching this exact schema (no markdown fences). Keep sum
                 }
             });
 
-            using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
-            {
-                Content = new StringContent(payload, Encoding.UTF8, "application/json")
-            };
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-            req.Headers.Add("HTTP-Referer", "http://localhost:5173");
-            req.Headers.Add("X-Title", "OneBank EaseBanking");
+            string? actualModel = null;
+            string? text = null;
 
-            using var res = await _http.SendAsync(req, ct);
-            if (!res.IsSuccessStatusCode)
+            for (var attempt = 1; attempt <= 2; attempt++)
             {
-                var body = await res.Content.ReadAsStringAsync(ct);
-                var errorMessage = GetOpenRouterErrorMessage(body);
-                _logger.LogWarning(
-                    "OpenRouter returned HTTP {StatusCode}: {ErrorMessage}",
-                    (int)res.StatusCode,
-                    errorMessage ?? "No error message was provided.");
-                return new(null, $"OpenRouter HTTP {(int)res.StatusCode}");
+                using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
+                {
+                    Content = new StringContent(payload, Encoding.UTF8, "application/json")
+                };
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+                req.Headers.Add("HTTP-Referer", "http://localhost:5173");
+                req.Headers.Add("X-Title", "OneBank EaseBanking");
+
+                using var res = await _http.SendAsync(req, ct);
+                if (!res.IsSuccessStatusCode)
+                {
+                    var body = await res.Content.ReadAsStringAsync(ct);
+                    var errorMessage = GetOpenRouterErrorMessage(body);
+                    _logger.LogWarning(
+                        "OpenRouter returned HTTP {StatusCode}: {ErrorMessage}",
+                        (int)res.StatusCode,
+                        errorMessage ?? "No error message was provided.");
+                    return new(null, $"OpenRouter HTTP {(int)res.StatusCode}");
+                }
+
+                var raw = await res.Content.ReadAsStringAsync(ct);
+                using var doc = JsonDocument.Parse(raw);
+                actualModel = doc.RootElement.TryGetProperty("model", out var modelElement)
+                    ? modelElement.GetString()
+                    : null;
+
+                if (doc.RootElement.TryGetProperty("choices", out var choicesEl) &&
+                    choicesEl.GetArrayLength() > 0 &&
+                    choicesEl[0].TryGetProperty("message", out var msgEl) &&
+                    msgEl.TryGetProperty("content", out var contentEl))
+                {
+                    text = contentEl.GetString();
+                }
+
+                if (!string.IsNullOrWhiteSpace(text))
+                    break;
+
+                _logger.LogWarning("OpenRouter returned empty content on attempt {Attempt} from {Model}; retrying.", attempt, actualModel ?? model);
             }
-
-            var raw = await res.Content.ReadAsStringAsync(ct);
-            using var doc = JsonDocument.Parse(raw);
-            var actualModel = doc.RootElement.TryGetProperty("model", out var modelElement)
-                ? modelElement.GetString()
-                : null;
-            var text = doc.RootElement
-                .GetProperty("choices")[0]
-                .GetProperty("message")
-                .GetProperty("content")
-                .GetString();
 
             if (string.IsNullOrWhiteSpace(text))
                 return new(null, "OpenRouter returned an empty response");
@@ -261,12 +275,12 @@ Return ONLY valid JSON matching this exact schema (no markdown fences). Keep sum
             }
             catch (JsonException jsonEx)
             {
-                _logger.LogWarning(jsonEx, "OpenRouter returned non-strict JSON from {Model}; extracting customer reply.", actualModel ?? model);
+                _logger.LogWarning(jsonEx, "OpenRouter returned truncated/non-strict JSON from {Model}; extracting fields.", actualModel ?? model);
                 var cleanedText = text.Trim().Trim('`');
                 if (cleanedText.StartsWith("json", StringComparison.OrdinalIgnoreCase))
                     cleanedText = cleanedText[4..].Trim();
 
-                var extractedReply = ExtractSuggestedResponse(cleanedText);
+                var extractedReply = ExtractJsonStringField(cleanedText, "suggestedResponse");
                 var finalReply = !string.IsNullOrWhiteSpace(extractedReply)
                     ? extractedReply
                     : (cleanedText.StartsWith("{")
@@ -276,16 +290,16 @@ Return ONLY valid JSON matching this exact schema (no markdown fences). Keep sum
                 output = new AiStructuredOutput
                 {
                     Summary = new AiTicketSummaryDto(
-                        MainIssue: $"{ticket.Category}: {ticket.Subject}",
-                        CustomerRequest: ticket.Description,
-                        RelevantContext: $"{appContext} {docContext}",
-                        PreviousActions: "Live AI response generated.",
-                        OutstandingIssue: "Review AI response and follow up if needed."
+                        MainIssue: ExtractJsonStringField(cleanedText, "mainIssue") ?? $"{ticket.Category}: {ticket.Subject}",
+                        CustomerRequest: ExtractJsonStringField(cleanedText, "customerRequest") ?? ticket.Description,
+                        RelevantContext: ExtractJsonStringField(cleanedText, "relevantContext") ?? $"{appContext} {docContext}",
+                        PreviousActions: ExtractJsonStringField(cleanedText, "previousActions") ?? "Live AI response generated.",
+                        OutstandingIssue: ExtractJsonStringField(cleanedText, "outstandingIssue") ?? "Review AI response and follow up if needed."
                     ),
-                    Sentiment = "Neutral",
-                    SentimentConfidence = 80,
-                    SentimentReason = "Analyzed from live OpenRouter response.",
-                    Urgency = ticket.Priority is "High" or "Critical" ? "High" : "Medium",
+                    Sentiment = ExtractJsonStringField(cleanedText, "sentiment") ?? "Neutral",
+                    SentimentConfidence = ExtractJsonIntField(cleanedText, "sentimentConfidence") ?? 80,
+                    SentimentReason = ExtractJsonStringField(cleanedText, "sentimentReason") ?? "Analyzed from live OpenRouter response.",
+                    Urgency = ExtractJsonStringField(cleanedText, "urgency") ?? (ticket.Priority is "High" or "Critical" ? "High" : "Medium"),
                     SuggestedResponse = finalReply,
                     NextBestActions =
                     [
@@ -310,11 +324,11 @@ Return ONLY valid JSON matching this exact schema (no markdown fences). Keep sum
         }
     }
 
-    private static string? ExtractSuggestedResponse(string text)
+    private static string? ExtractJsonStringField(string text, string fieldName)
     {
         var match = Regex.Match(
             text,
-            "\"suggestedResponse\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)",
+            $"\"{Regex.Escape(fieldName)}\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)",
             RegexOptions.IgnoreCase | RegexOptions.Singleline);
 
         if (!match.Success) return null;
@@ -329,6 +343,16 @@ Return ONLY valid JSON matching this exact schema (no markdown fences). Keep sum
             .Replace("\\/", "/")
             .Replace("\\\\", "\\")
             .Trim();
+    }
+
+    private static int? ExtractJsonIntField(string text, string fieldName)
+    {
+        var match = Regex.Match(
+            text,
+            $"\"{Regex.Escape(fieldName)}\"\\s*:\\s*(\\d+)",
+            RegexOptions.IgnoreCase);
+
+        return match.Success && int.TryParse(match.Groups[1].Value, out var value) ? value : null;
     }
 
     private static string? GetOpenRouterErrorMessage(string responseBody)

@@ -141,10 +141,10 @@ public class SecurityAndAiTests
         await db.SaveChangesAsync();
 
         var stopwatch = Stopwatch.StartNew();
-        var result = await ai.AnalyzeTicketAsync(ticket, [], null, [], "Professional", "TEST-AGENT");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            ai.AnalyzeTicketAsync(ticket, [], null, [], "Professional", "TEST-AGENT"));
 
         Assert.Equal(1, handler.CallCount);
-        Assert.Contains("timed out after 1s", result.ProviderMode);
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(3));
     }
 
@@ -162,7 +162,7 @@ public class SecurityAndAiTests
         var ticket = new SupportTicket
         {
             TicketNumber = "OB-SUP-2026-01001",
-            Subject = "Test provider fallback",
+            Subject = "Test provider failure",
             Category = "General",
             Description = "Please help",
             Priority = "Medium",
@@ -170,10 +170,11 @@ public class SecurityAndAiTests
         db.SupportTickets.Add(ticket);
         await db.SaveChangesAsync();
 
-        var result = await ai.AnalyzeTicketAsync(ticket, [], null, [], "Professional", "TEST-AGENT");
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ai.AnalyzeTicketAsync(ticket, [], null, [], "Professional", "TEST-AGENT"));
 
         Assert.Equal(1, handler.CallCount);
-        Assert.Contains("HTTP 503", result.ProviderMode);
+        Assert.Contains("OpenRouter HTTP 503", ex.Message);
     }
 
     [Fact]

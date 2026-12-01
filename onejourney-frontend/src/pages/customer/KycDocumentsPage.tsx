@@ -87,9 +87,10 @@ export default function KycDocumentsPage() {
       .then(([dRes, pRes]) => {
         if (dRes.data.success && dRes.data.data) setDocs(dRes.data.data);
         if (pRes.data.success && pRes.data.data) {
-          setKycStatus(pRes.data.data.kycStatus);
-          if (pRes.data.data.kycData) {
-            setForm((prev) => ({ ...prev, ...pRes.data.data.kycData }));
+          const profileData = pRes.data.data;
+          setKycStatus(profileData.kycStatus);
+          if (profileData.kycData) {
+            setForm((prev) => ({ ...prev, ...profileData.kycData }));
           }
         }
       })
