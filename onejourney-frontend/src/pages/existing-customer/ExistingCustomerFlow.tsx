@@ -302,7 +302,7 @@ export default function ExistingCustomerFlow() {
 
                 {demoOtpHint && (
                   <div className="rounded-lg bg-accent-light border border-accent/30 py-2 px-4 text-xs text-primary inline-block">
-                    <strong>Demo Mode OTP:</strong> Use code <span className="font-mono font-bold text-accent">{demoOtpHint}</span>
+                    <strong>Verification OTP:</strong> Use code <span className="font-mono font-bold text-accent">{demoOtpHint}</span>
                   </div>
                 )}
 

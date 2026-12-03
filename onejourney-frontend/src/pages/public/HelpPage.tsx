@@ -7,7 +7,7 @@ const faqs = [
   { q: 'What if my mobile number is not linked to any account?', a: 'If no existing accounts are linked to your mobile number, you can try another mobile number or click "Open a new account" to start a fresh Video KYC onboarding journey.' },
   { q: 'How do I reset my MPIN if I forget it?', a: 'Go to Login -> Forgot MPIN, verify your registered mobile number via OTP, confirm your linked debit card last 4 digits, and set a new 6-digit MPIN.' },
   { q: 'What documents are required for opening a new account?', a: 'You will need your PAN Card, an Identity Proof (e.g., Passport, Driving License, or Voter ID), and an Address Proof (e.g., Utility Bill or Bank Statement) in PDF, JPG, or PNG format (max 5 MB).' },
-  { q: 'How does Video KYC work in this demo?', a: 'You pick an available 30-minute slot in Asia/Kolkata timezone. A OneBank KYC Agent can then conduct a clearly labeled Simulated Video KYC session from the Staff Portal and approve your account.' },
+  { q: 'How does Video KYC work?', a: 'You pick an available 30-minute slot in Asia/Kolkata timezone. A OneBank KYC Agent will then conduct a Video KYC verification session from the Staff Portal and approve your account.' },
 ];
 
 export default function HelpPage() {

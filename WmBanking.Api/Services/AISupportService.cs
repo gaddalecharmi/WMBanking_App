@@ -122,6 +122,11 @@ public sealed class AISupportService : IAISupportService
         };
 
         _db.TicketAIAnalyses.Add(entity);
+
+        // Update ticket priority dynamically based on AI sentiment & urgency
+        ticket.Priority = DeriveAiPriority(finalOut.Sentiment, finalOut.Urgency, ticket.Category);
+        ticket.UpdatedAt = DateTime.UtcNow;
+
         await _db.SaveChangesAsync(ct);
 
         return new AiAnalysisResponseDto(
@@ -139,6 +144,64 @@ public sealed class AISupportService : IAISupportService
             providerMode,
             "AI-generated response. Bank Reviewer / Admin retains final approval authority."
         );
+    }
+
+    public async Task<string> QuickChatAsync(
+        string message,
+        IReadOnlyList<ChatTurnDto> history,
+        string customerContext,
+        CancellationToken ct = default)
+    {
+        var apiKey = _config["OPENROUTER_API_KEY"];
+        if (string.IsNullOrWhiteSpace(apiKey)) apiKey = _config["AiSupport:ApiKey"];
+        if (string.IsNullOrWhiteSpace(apiKey))
+            throw new InvalidOperationException("OPENROUTER_API_KEY is not configured in WmBanking.Api/.env.");
+
+        var model = _config["AiSupport:Model"] ?? "openrouter/free";
+        var endpoint = _config["AiSupport:Endpoint"] ?? "https://openrouter.ai/api/v1/chat/completions";
+        var timeoutSeconds = _config.GetValue("AiSupport:TimeoutSeconds", 30);
+
+        var ragChunks = _rag.RetrieveRelevantChunks(message, topK: 3);
+        var ragContext = string.Join("\n", ragChunks.Select(c => $"- [{c.Id}] {c.Title}: {c.Content}"));
+
+        var systemPrompt = $"""
+            You are OneBank AI Assistant for the OneBank EaseBanking digital banking platform.
+            Reply in clear, friendly, concise plain text (2-4 sentences, no JSON, no markdown code blocks).
+            Ground every answer in the Retrieved Policy Context and Customer Context below. Never invent interest rates or approval guarantees.
+
+            RETRIEVED POLICY CONTEXT (RAG):
+            {ragContext}
+
+            CUSTOMER CONTEXT:
+            {customerContext}
+            """;
+
+        var chatMessages = new List<object> { new { role = "system", content = systemPrompt } };
+        foreach (var turn in history.TakeLast(6))
+        {
+            var role = turn.Role.Equals("assistant", StringComparison.OrdinalIgnoreCase) ? "assistant" : "user";
+            if (!string.IsNullOrWhiteSpace(turn.Content))
+                chatMessages.Add(new { role, content = turn.Content.Trim() });
+        }
+        chatMessages.Add(new { role = "user", content = message.Trim() });
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+
+        var payload = new
+        {
+            model,
+            temperature = 0.3,
+            max_tokens = 800,
+            reasoning = new { effort = "low", exclude = true },
+            messages = chatMessages
+        };
+
+        var (text, _, failure) = await SendOpenRouterWithRetryAsync(endpoint, apiKey, model, payload, timeoutCts.Token);
+        if (string.IsNullOrWhiteSpace(text))
+            throw new InvalidOperationException($"OpenRouter call failed: {failure ?? "Empty response"}");
+
+        return text.Trim();
     }
 
     private async Task<OpenRouterCallResult> CallOpenRouterAsync(
@@ -202,7 +265,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences). Keep sum
 }
 """;
 
-            var payload = JsonSerializer.Serialize(new
+            var payloadObj = new
             {
                 model,
                 temperature = 0.3,
@@ -214,52 +277,11 @@ Return ONLY valid JSON matching this exact schema (no markdown fences). Keep sum
                     new { role = "system", content = "You are the OneBank EaseBanking Multi-Agent AI Support Copilot (Demo Banking Platform). Always respond concisely with valid JSON only." },
                     new { role = "user", content = userPrompt }
                 }
-            });
+            };
 
-            string? actualModel = null;
-            string? text = null;
-
-            for (var attempt = 1; attempt <= 2; attempt++)
-            {
-                using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
-                {
-                    Content = new StringContent(payload, Encoding.UTF8, "application/json")
-                };
-                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-                req.Headers.Add("HTTP-Referer", "http://localhost:5173");
-                req.Headers.Add("X-Title", "OneBank EaseBanking");
-
-                using var res = await _http.SendAsync(req, ct);
-                if (!res.IsSuccessStatusCode)
-                {
-                    var body = await res.Content.ReadAsStringAsync(ct);
-                    var errorMessage = GetOpenRouterErrorMessage(body);
-                    _logger.LogWarning(
-                        "OpenRouter returned HTTP {StatusCode}: {ErrorMessage}",
-                        (int)res.StatusCode,
-                        errorMessage ?? "No error message was provided.");
-                    return new(null, $"OpenRouter HTTP {(int)res.StatusCode}");
-                }
-
-                var raw = await res.Content.ReadAsStringAsync(ct);
-                using var doc = JsonDocument.Parse(raw);
-                actualModel = doc.RootElement.TryGetProperty("model", out var modelElement)
-                    ? modelElement.GetString()
-                    : null;
-
-                if (doc.RootElement.TryGetProperty("choices", out var choicesEl) &&
-                    choicesEl.GetArrayLength() > 0 &&
-                    choicesEl[0].TryGetProperty("message", out var msgEl) &&
-                    msgEl.TryGetProperty("content", out var contentEl))
-                {
-                    text = contentEl.GetString();
-                }
-
-                if (!string.IsNullOrWhiteSpace(text))
-                    break;
-
-                _logger.LogWarning("OpenRouter returned empty content on attempt {Attempt} from {Model}; retrying.", attempt, actualModel ?? model);
-            }
+            var (text, actualModel, failure) = await SendOpenRouterWithRetryAsync(endpoint, apiKey, model, payloadObj, ct);
+            if (failure is not null)
+                return new(null, failure);
 
             if (string.IsNullOrWhiteSpace(text))
                 return new(null, "OpenRouter returned an empty response");
@@ -322,6 +344,83 @@ Return ONLY valid JSON matching this exact schema (no markdown fences). Keep sum
             _logger.LogWarning(ex, "OpenRouter call failed.");
             return new(null, "OpenRouter response could not be processed");
         }
+    }
+
+    private async Task<(string? Text, string? ActualModel, string? Failure)> SendOpenRouterWithRetryAsync(
+        string endpoint,
+        string apiKey,
+        string model,
+        object payloadObj,
+        CancellationToken ct)
+    {
+        var payload = JsonSerializer.Serialize(payloadObj);
+        string? actualModel = null;
+
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
+            {
+                Content = new StringContent(payload, Encoding.UTF8, "application/json")
+            };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            req.Headers.Add("HTTP-Referer", "http://localhost:5173");
+            req.Headers.Add("X-Title", "OneBank EaseBanking");
+
+            using var res = await _http.SendAsync(req, ct);
+            if (!res.IsSuccessStatusCode)
+            {
+                var body = await res.Content.ReadAsStringAsync(ct);
+                var errorMessage = GetOpenRouterErrorMessage(body);
+                _logger.LogWarning(
+                    "OpenRouter returned HTTP {StatusCode}: {ErrorMessage}",
+                    (int)res.StatusCode,
+                    errorMessage ?? "No error message was provided.");
+                return (null, actualModel, $"OpenRouter HTTP {(int)res.StatusCode}");
+            }
+
+            var raw = await res.Content.ReadAsStringAsync(ct);
+            using var doc = JsonDocument.Parse(raw);
+            actualModel = doc.RootElement.TryGetProperty("model", out var modelElement)
+                ? modelElement.GetString()
+                : null;
+
+            string? text = null;
+            if (doc.RootElement.TryGetProperty("choices", out var choicesEl) &&
+                choicesEl.GetArrayLength() > 0 &&
+                choicesEl[0].TryGetProperty("message", out var msgEl) &&
+                msgEl.TryGetProperty("content", out var contentEl))
+            {
+                text = contentEl.GetString();
+            }
+
+            if (!string.IsNullOrWhiteSpace(text))
+                return (text, actualModel, null);
+
+            _logger.LogWarning("OpenRouter returned empty content on attempt {Attempt} from {Model}; retrying.", attempt, actualModel ?? model);
+        }
+
+        return (null, actualModel, "OpenRouter returned an empty response");
+    }
+
+    private static string DeriveAiPriority(string sentiment, string urgency, string category)
+    {
+        var isCriticalSentiment = sentiment.Equals("Angry", StringComparison.OrdinalIgnoreCase) ||
+                                    sentiment.Equals("Urgent", StringComparison.OrdinalIgnoreCase);
+        var isHighSentiment = isCriticalSentiment ||
+                                sentiment.Equals("Frustrated", StringComparison.OrdinalIgnoreCase) ||
+                                sentiment.Equals("Anxious", StringComparison.OrdinalIgnoreCase);
+
+        if ((urgency.Equals("High", StringComparison.OrdinalIgnoreCase) && isCriticalSentiment) ||
+            (category.Contains("Fraud", StringComparison.OrdinalIgnoreCase) && urgency.Equals("High", StringComparison.OrdinalIgnoreCase)))
+            return "Critical";
+
+        if (urgency.Equals("High", StringComparison.OrdinalIgnoreCase) || isHighSentiment)
+            return "High";
+
+        if (urgency.Equals("Low", StringComparison.OrdinalIgnoreCase))
+            return "Low";
+
+        return "Medium";
     }
 
     private static string? ExtractJsonStringField(string text, string fieldName)

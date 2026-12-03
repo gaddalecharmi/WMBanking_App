@@ -2,7 +2,7 @@ export function DigitalBankingTermsText() {
   return (
     <div className="space-y-4 text-sm text-text-secondary leading-relaxed">
       <div className="rounded-lg bg-warning/10 border border-warning/30 p-3 text-xs text-text-primary">
-        <strong>Demonstration Notice:</strong> These terms are demonstration content for a student project. They are not legally approved terms for an actual bank.
+        <strong>Terms Notice:</strong> These terms govern digital banking access on the OneBank EaseBanking platform.
       </div>
       <div className="flex justify-between text-xs text-text-secondary border-b border-border pb-2">
         <span>Version: 1.0</span>
@@ -10,11 +10,11 @@ export function DigitalBankingTermsText() {
       </div>
       <section>
         <h4 className="font-semibold text-primary">1. Introduction</h4>
-        <p>These terms govern the use of OneBank digital banking services provided through the EaseBanking demonstration platform. This is a fictional student demonstration.</p>
+        <p>These terms govern the use of OneBank digital banking services provided through the EaseBanking platform.</p>
       </section>
       <section>
         <h4 className="font-semibold text-primary">2. Eligibility &amp; Mobile Verification</h4>
-        <p>Users must provide accurate identity and contact details. Mobile verification establishes contact ownership within this demonstration.</p>
+        <p>Users must provide accurate identity and contact details. Mobile verification establishes contact ownership for account access.</p>
       </section>
       <section>
         <h4 className="font-semibold text-primary">3. Digital Banking Registration</h4>
@@ -26,7 +26,7 @@ export function DigitalBankingTermsText() {
       </section>
       <section>
         <h4 className="font-semibold text-primary">5. Account Information &amp; Privacy</h4>
-        <p>Masked account numbers are displayed for security. Personal data is processed solely for demonstration verification and digital access.</p>
+        <p>Masked account numbers are displayed for security. Personal data is processed solely for KYC verification and digital access.</p>
       </section>
     </div>
   );
@@ -36,11 +36,11 @@ export function AccountOpeningTermsText() {
   return (
     <div className="space-y-4 text-sm text-text-secondary leading-relaxed">
       <div className="rounded-lg bg-warning/10 border border-warning/30 p-3 text-xs text-text-primary">
-        <strong>Demonstration Notice:</strong> These terms are sample demonstration terms created for a student project and are not legally approved for an actual bank.
+        <strong>Account Opening Notice:</strong> Applications are subject to KYC verification and reviewer approval.
       </div>
       <section>
         <h4 className="font-semibold text-primary">1. Application &amp; Eligibility</h4>
-        <p>Submitting an application does not guarantee account opening. The demonstration supports individual single-holder accounts for eligible adults (18+).</p>
+        <p>Submitting an application initiates KYC verification. OneBank supports individual single-holder accounts for eligible adults (18+).</p>
       </section>
       <section>
         <h4 className="font-semibold text-primary">2. Identity &amp; Video Verification</h4>

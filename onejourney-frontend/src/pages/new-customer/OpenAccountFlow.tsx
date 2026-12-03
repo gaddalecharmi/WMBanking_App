@@ -386,7 +386,7 @@ export default function OpenAccountFlow() {
                   <div className="space-y-4 pt-2 border-t border-border">
                     {demoOtpHint && (
                       <div className="text-xs bg-accent-light border border-accent/30 rounded-lg p-2.5 text-center">
-                        <strong>Demo Mode OTP:</strong> <span className="font-mono font-bold text-accent">{demoOtpHint}</span>
+                        <strong>Verification OTP:</strong> <span className="font-mono font-bold text-accent">{demoOtpHint}</span>
                       </div>
                     )}
                     <OtpInput value={otp} onChange={setOtp} disabled={loading} />
@@ -489,7 +489,7 @@ export default function OpenAccountFlow() {
                 </div>
 
                 <div className="rounded-xl bg-background p-4 text-xs text-text-secondary">
-                  This demonstration uses mock KYC verification. Do not enter real sensitive government ID numbers.
+                  Please enter accurate KYC details for verification.
                 </div>
 
                 <div className="grid sm:grid-cols-2 gap-4">
@@ -542,7 +542,7 @@ export default function OpenAccountFlow() {
                     onChange={(e) => setKyc({ ...kyc, consentKyc: e.target.checked })}
                     className="mt-0.5 h-4 w-4 accent-accent"
                   />
-                  <span>I consent to OneBank processing these mock KYC details for account opening demonstration.</span>
+                  <span>I consent to OneBank processing these KYC details for account opening verification.</span>
                 </label>
 
                 <div className="flex justify-between pt-2">

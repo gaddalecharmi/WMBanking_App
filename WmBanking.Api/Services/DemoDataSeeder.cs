@@ -465,9 +465,9 @@ public static class DemoDataSeeder
                     RequiredDocumentsJson = JsonSerializer.Serialize(new[]
                     {
                         "PAN Card",
-                        "Identity Proof (Passport / Voter ID / Driving License)",
-                        "Address Proof (Utility Bill / Bank Statement)",
-                        "Latest 3 Months Salary Slips or ITR (Simulated)"
+                        "Aadhaar Card",
+                        "SSC Certificate",
+                        "Salary Slips / Income Proof"
                     }),
                     VariantsJson = "[]"
                 },
@@ -477,8 +477,8 @@ public static class DemoDataSeeder
                     Name = "OneBank Credit Cards",
                     Category = "Cards",
                     Description = "Choose from OneBank Classic, Rewards, or Travel cards designed for everyday UPI/card spends and lifestyle perks.",
-                    SimulatedRateLabel = "Simulated APR 36% p.a. | ₹0 – ₹1,499 Annual Fee",
-                    AmountRangeLabel = "Demo Limit ₹25,000 – ₹5,00,000",
+                    SimulatedRateLabel = "APR 36% p.a. | ₹0 – ₹1,499 Annual Fee",
+                    AmountRangeLabel = "Salary-Linked Limit ₹25,000 – ₹5,00,000",
                     TenureLabel = "Revolving Monthly Billing",
                     MinMonthlyIncome = 20000m,
                     MinAge = 21,
@@ -486,28 +486,28 @@ public static class DemoDataSeeder
                     BenefitsJson = JsonSerializer.Serialize(new[]
                     {
                         "Contactless tap-and-pay & online OTP security",
-                        "Reward points on dining, groceries & utility bills (Demo)",
-                        "Complimentary domestic lounge access on Travel tier (Demo)",
+                        "Reward points on dining, groceries & utility bills",
+                        "Complimentary domestic lounge access on Travel tier",
                         "Instant digital application progress tracking"
                     }),
                     EligibilityJson = JsonSerializer.Serialize(new[]
                     {
                         "Indian resident aged 21 to 65 years",
-                        "Minimum monthly income ₹20,000 (Classic) / ₹45,000 (Travel)",
-                        "Valid PAN & Proof of Address"
+                        "Minimum monthly income ₹20,000 (Classic) / ₹35,000 (Rewards) / ₹50,000 (Travel)",
+                        "Valid PAN, Aadhaar, SSC Certificate & Income Proof"
                     }),
                     RequiredDocumentsJson = JsonSerializer.Serialize(new[]
                     {
                         "PAN Card",
-                        "Identity Proof",
-                        "Address Proof",
-                        "Income Proof (Salary Slip / Bank Statement)"
+                        "Aadhaar Card",
+                        "SSC Certificate",
+                        "Salary Slips / Income Proof"
                     }),
                     VariantsJson = JsonSerializer.Serialize(new[]
                     {
-                        new { id = "classic", name = "OneBank Classic", fee = "₹0 Lifetime Free (Simulated)", perk = "1% cashback on utility & grocery spends" },
-                        new { id = "rewards", name = "OneBank Rewards", fee = "₹499/yr (Simulated)", perk = "5X reward points on dining & shopping" },
-                        new { id = "travel", name = "OneBank Travel", fee = "₹1,499/yr (Simulated)", perk = "4 complimentary airport lounge visits/yr" }
+                        new { id = "classic", name = "OneBank Classic", fee = "₹0 Lifetime Free", perk = "1% cashback on utility & grocery spends | Min ₹20,000/mo" },
+                        new { id = "rewards", name = "OneBank Rewards", fee = "₹499/yr", perk = "5X reward points on dining & shopping | Min ₹35,000/mo" },
+                        new { id = "travel", name = "OneBank Travel", fee = "₹1,499/yr", perk = "4 complimentary airport lounge visits/yr | Min ₹50,000/mo" }
                     })
                 },
                 new BankingProduct
@@ -515,8 +515,8 @@ public static class DemoDataSeeder
                     ProductId = "fixed-deposit",
                     Name = "OneBank Fixed Deposit (FD)",
                     Category = "Deposits",
-                    Description = "Lock in a lump-sum deposit for guaranteed fictional demo returns with flexible tenures.",
-                    SimulatedRateLabel = "6.85% – 7.40% p.a. (Simulated | +0.50% Senior Citizen)",
+                    Description = "Lock in a lump-sum deposit for guaranteed returns with flexible tenures.",
+                    SimulatedRateLabel = "6.85% – 7.40% p.a. (+0.50% Senior Citizen)",
                     AmountRangeLabel = "₹10,000 – ₹1,00,00,000",
                     TenureLabel = "7 Days – 10 Years",
                     MinMonthlyIncome = 0m,
@@ -524,8 +524,8 @@ public static class DemoDataSeeder
                     MaxAge = 100,
                     BenefitsJson = JsonSerializer.Serialize(new[]
                     {
-                        "Predictable simulated maturity returns",
-                        "Additional +0.50% p.a. demo rate for senior citizens",
+                        "Predictable maturity returns",
+                        "Additional +0.50% p.a. rate for senior citizens",
                         "Monthly, quarterly, or at-maturity payout options",
                         "Nominee facility supported"
                     }),
@@ -536,8 +536,9 @@ public static class DemoDataSeeder
                     }),
                     RequiredDocumentsJson = JsonSerializer.Serialize(new[]
                     {
-                        "PAN Card (Mandatory for deposits above ₹50,000)",
-                        "Identity & Address Proof (if KYC not already verified)"
+                        "PAN Card",
+                        "Aadhaar Card",
+                        "SSC Certificate"
                     }),
                     VariantsJson = "[]"
                 },

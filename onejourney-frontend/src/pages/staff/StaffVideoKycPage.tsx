@@ -178,7 +178,7 @@ export default function StaffVideoKycPage() {
                 <Card className="overflow-hidden">
                   <div className="bg-primary text-white px-5 py-3 flex items-center justify-between text-xs">
                     <span className="font-semibold flex items-center gap-2">
-                      <Video className="h-4 w-4 text-accent" /> Simulated Video KYC Session (Demo Only)
+                      <Video className="h-4 w-4 text-accent" /> Video KYC Verification Session
                     </span>
                     {inCall && <span className="font-mono bg-white/10 px-2.5 py-0.5 rounded">{formatTimer(callSeconds)}</span>}
                   </div>

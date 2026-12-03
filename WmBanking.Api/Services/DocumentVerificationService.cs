@@ -72,7 +72,10 @@ public sealed class DocumentVerificationService : IDocumentVerificationService
         var combinedSample = $"{fileName} {extractedText}".ToLowerInvariant();
 
         // Deterministic mismatch checks (catches obvious wrong uploads immediately)
-        var unrelatedHit = UnrelatedDocKeywords.FirstOrDefault(k => combinedSample.Contains(k, StringComparison.Ordinal));
+        var isSsc = documentType.Contains("SSC", StringComparison.OrdinalIgnoreCase);
+        var unrelatedHit = UnrelatedDocKeywords
+            .Where(k => !isSsc || (k is not "school" and not "marksheet"))
+            .FirstOrDefault(k => combinedSample.Contains(k, StringComparison.Ordinal));
         if (unrelatedHit is not null)
         {
             return new DocumentVerificationResult(

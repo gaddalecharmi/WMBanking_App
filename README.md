@@ -1,4 +1,4 @@
-# EaseBanking — OneBank Digital Banking Platform
+﻿# EaseBanking — OneBank Digital Banking Platform
 
 > **"Banking Made Simple. Every Step Clear."**
 

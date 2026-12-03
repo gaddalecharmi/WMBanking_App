@@ -314,9 +314,7 @@ public sealed class AuthController : ControllerBase
     private async Task<IActionResult> IssueOtpAsync(string mobile, string purpose)
     {
         var demoMode = _config.GetValue<bool>("DemoMode");
-        var otpCode = demoMode
-            ? (_config["DemoOtp"] ?? "123456")
-            : Random.Shared.Next(100000, 999999).ToString();
+        var otpCode = System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
 
         var otpExpiryMins = _config.GetValue<int?>("SecuritySettings:OtpExpiryMinutes") ?? 5;
         var maxOtpAttempts = _config.GetValue<int?>("SecuritySettings:MaxOtpAttempts") ?? 5;
@@ -331,12 +329,12 @@ public sealed class AuthController : ControllerBase
         });
         await _db.SaveChangesAsync();
 
-        _logger.LogInformation("Demo OTP issued for {MaskedMobile} ({Purpose})", SecurityService.MaskMobile(mobile), purpose);
+        _logger.LogInformation("Real-time OTP issued for {MaskedMobile} ({Purpose})", SecurityService.MaskMobile(mobile), purpose);
 
         return Ok(ApiResponse<object>.Ok(new
         {
             maskedMobile = SecurityService.MaskMobile(mobile),
-            expiresInSeconds = 300,
+            expiresInSeconds = otpExpiryMins * 60,
             demoMode,
             demoOtpHint = demoMode ? otpCode : null
         }, "Verification code sent."));

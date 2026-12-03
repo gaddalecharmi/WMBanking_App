@@ -197,9 +197,11 @@ export default function KycDocumentsPage() {
                   <label className="block font-medium text-primary mb-1">Document Type</label>
                   <select value={docType} onChange={(e) => setDocType(e.target.value)} className="h-11 w-full rounded-lg border border-border px-3">
                     <option value="PAN Card">PAN Card</option>
-                    <option value="Identity Proof">Identity Proof (OVD)</option>
-                    <option value="Address Proof">Address Proof (OVD)</option>
-                    <option value="Income Proof">Income Proof</option>
+                    <option value="Aadhaar Card">Aadhaar Card</option>
+                    <option value="SSC Certificate">SSC / 10th Certificate</option>
+                    <option value="Salary Slips / Income Proof">Salary Slips / Income Proof</option>
+                    <option value="Identity Proof">Passport / Voter ID / Driving License</option>
+                    <option value="Address Proof">Address Proof (Utility Bill / Bank Statement)</option>
                     <option value="Photograph">Passport Size Photograph</option>
                     <option value="Signature">Applicant Signature</option>
                   </select>
@@ -273,7 +275,7 @@ export default function KycDocumentsPage() {
             <Card>
               <CardHeader className="flex flex-row items-center justify-between">
                 <div>
-                  <CardTitle className="text-base">Individual KYC Updation Form (Demo)</CardTitle>
+                  <CardTitle className="text-base">Individual KYC Updation Form</CardTitle>
                   <p className="text-xs text-text-secondary mt-0.5">Structured per Indian CKYC / Banking KYC Annexure B guidelines.</p>
                 </div>
                 <GenericStatusBadge status={kycStatus} />
@@ -382,7 +384,7 @@ export default function KycDocumentsPage() {
                 <label className="flex items-start gap-2.5 cursor-pointer rounded-xl bg-background p-3.5">
                   <input type="checkbox" checked={form.declarationAccepted} onChange={(e) => setForm({ ...form, declarationAccepted: e.target.checked })} className="mt-0.5 h-4 w-4 accent-accent" />
                   <span>
-                    I hereby declare that the details furnished above are true and correct to the best of my knowledge (Demo KYC Self-Certification).
+                    I hereby declare that the details furnished above are true and correct to the best of my knowledge (KYC Self-Certification).
                   </span>
                 </label>
 

@@ -9,14 +9,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
-      {/* Demo Notice Banner */}
-      <div className="bg-primary text-white text-xs py-1.5 px-4 text-center flex items-center justify-center gap-2">
-        <ShieldCheck className="h-3.5 w-3.5 text-accent shrink-0" />
-        <span>
-          <strong>DEMO MODE:</strong> This application is not connected to real banking systems. All accounts &amp; data are fictional.
-        </span>
-      </div>
-
       {/* Main Header */}
       <header className="sticky top-0 z-40 border-b border-border bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8 h-16">
@@ -80,7 +72,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Landmark className="h-5 w-5 text-accent" /> OneBank • EaseBanking
               </div>
               <p className="text-white/60 text-xs leading-relaxed">
-                Banking made simple. Banking made secure. Student demonstration project — not a real financial institution.
+                Banking made simple. Banking made secure. Digital onboarding, KYC, and customer support platform.
               </p>
             </div>
             <div>
@@ -93,14 +85,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </ul>
             </div>
             <div>
-              <p className="text-white font-semibold mb-2">Demo Support</p>
-              <p className="text-xs text-white/60">24x7 Demo Helpline: 1800-000-1234 (Fictional)</p>
-              <p className="text-xs text-white/60 mt-1">Email: support@onebank.demo</p>
+              <p className="text-white font-semibold mb-2">Customer Support</p>
+              <p className="text-xs text-white/60">24x7 Helpline: 1800-000-1234</p>
+              <p className="text-xs text-white/60 mt-1">Email: support@onebank.in</p>
             </div>
           </div>
           <div className="mt-8 pt-6 border-t border-white/10 text-xs text-white/40 flex flex-col sm:flex-row justify-between gap-2">
-            <span>&copy; {new Date().getFullYear()} OneBank EaseBanking (Demo Application).</span>
-            <span>Demo Banking Application — Fictional Data Only</span>
+            <span>&copy; {new Date().getFullYear()} OneBank EaseBanking.</span>
+            <span>Secure Digital Banking Platform</span>
           </div>
         </div>
       </footer>

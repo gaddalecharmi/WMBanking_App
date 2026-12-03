@@ -19,6 +19,7 @@ export default function StaffPortalPage() {
   const [queue, setQueue] = useState<any[]>([]);
   const [selected, setSelected] = useState<any>(null);
   const [statusFilter, setStatusFilter] = useState('All');
+  const [priorityFilter, setPriorityFilter] = useState('All');
   const [loading, setLoading] = useState(true);
   const [reason, setReason] = useState('');
   const [docTypeReq, setDocTypeReq] = useState('Address Proof');
@@ -148,33 +149,65 @@ export default function StaffPortalPage() {
           </div>
         )}
 
-        <div className="flex gap-2 flex-wrap">
-          {['All', 'Submitted', 'UnderReview', 'DocumentsRequired', 'Approved', 'Rejected'].map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setStatusFilter(s)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                statusFilter === s ? 'bg-primary text-white' : 'bg-white border border-border text-text-secondary'
-              }`}
-            >
-              {s}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex gap-2 flex-wrap">
+            {['All', 'Submitted', 'UnderReview', 'DocumentsRequired', 'Approved', 'Rejected'].map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setStatusFilter(s)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                  statusFilter === s ? 'bg-primary text-white' : 'bg-white border border-border text-text-secondary'
+                }`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-xs font-semibold text-text-secondary">Priority:</span>
+            {['All', 'High', 'Medium', 'Low'].map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setPriorityFilter(p)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                  priorityFilter === p ? 'bg-accent text-white' : 'bg-white border border-border text-text-secondary'
+                }`}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
         </div>
 
+        {(() => {
+          const getPriority = (status: string) =>
+            status === 'DocumentsRequired' || status === 'Submitted'
+              ? 'High'
+              : status === 'UnderReview'
+              ? 'Medium'
+              : 'Low';
+          const rank: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
+          const prioritizedQueue = queue
+            .map((item) => ({ ...item, triagePriority: getPriority(item.status) }))
+            .filter((item) => priorityFilter === 'All' || item.triagePriority === priorityFilter)
+            .sort((a, b) => rank[a.triagePriority] - rank[b.triagePriority]);
+
+          return (
         <div className="grid lg:grid-cols-12 gap-6">
           {/* Queue */}
           <div className="lg:col-span-5 space-y-2.5">
             <Card>
-              <CardHeader><CardTitle className="text-sm">Application Queue ({queue.length})</CardTitle></CardHeader>
+              <CardHeader><CardTitle className="text-sm">Application Queue ({prioritizedQueue.length})</CardTitle></CardHeader>
               <CardContent className="space-y-2.5">
                 {loading ? (
                   <LoadingSpinner text="Loading queue..." />
-                ) : queue.length === 0 ? (
+                ) : prioritizedQueue.length === 0 ? (
                   <p className="text-xs text-text-secondary py-6 text-center">No applications in this queue.</p>
                 ) : (
-                  queue.map((item) => (
+                  prioritizedQueue.map((item) => (
                     <div
                       key={item.applicationId}
                       onClick={() => openDetail(item.applicationId)}
@@ -184,9 +217,20 @@ export default function StaffPortalPage() {
                           : 'border-border bg-white hover:border-accent/50'
                       }`}
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="font-mono font-bold text-primary">{item.applicationReference}</span>
-                        <GenericStatusBadge status={item.status} />
+                        <div className="flex items-center gap-1.5">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            item.triagePriority === 'High'
+                              ? 'bg-danger/10 text-danger'
+                              : item.triagePriority === 'Medium'
+                              ? 'bg-warning/15 text-warning'
+                              : 'bg-background text-text-secondary'
+                          }`}>
+                            {item.triagePriority} Priority
+                          </span>
+                          <GenericStatusBadge status={item.status} />
+                        </div>
                       </div>
                       <p className="font-semibold text-primary mt-1">{item.customerName}</p>
                       <p className="text-text-secondary">{item.productName} • ₹{Number(item.requestedAmount).toLocaleString('en-IN')}</p>
@@ -281,6 +325,8 @@ export default function StaffPortalPage() {
             )}
           </div>
         </div>
+          );
+        })()}
       </div>
     </StaffLayout>
   );

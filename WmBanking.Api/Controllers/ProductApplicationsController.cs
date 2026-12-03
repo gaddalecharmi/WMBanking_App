@@ -47,6 +47,49 @@ public sealed class ProductApplicationsController : ControllerBase
         if (req.RequestedAmount <= 0)
             return BadRequest(ApiResponse<object>.Fail("Requested amount must be greater than zero."));
 
+        if (req.SubmitNow && req.Details is JsonElement detailsEl && detailsEl.ValueKind == JsonValueKind.Object)
+        {
+            var monthlyIncome = detailsEl.TryGetProperty("monthlyIncome", out var incEl) && incEl.TryGetDecimal(out var inc) ? inc : 0m;
+            var existingEmi = detailsEl.TryGetProperty("existingEmi", out var emiEl) && emiEl.TryGetDecimal(out var emi) ? emi : 0m;
+            var netIncome = Math.Max(0m, monthlyIncome - existingEmi);
+
+            if (product.ProductId == "credit-card")
+            {
+                var tierMin = req.VariantName switch
+                {
+                    "OneBank Travel" => 50000m,
+                    "OneBank Rewards" => 35000m,
+                    _ => 20000m
+                };
+                if (monthlyIncome < tierMin)
+                    return BadRequest(ApiResponse<object>.Fail($"{req.VariantName ?? "Credit Card"} requires a minimum monthly salary of ₹{tierMin:N0}."));
+
+                var maxCardLimit = Math.Min(500000m, Math.Round(netIncome * 3m, 0));
+                if (req.RequestedAmount > maxCardLimit)
+                    return BadRequest(ApiResponse<object>.Fail($"Requested credit limit ₹{req.RequestedAmount:N0} exceeds your salary-based limit of ₹{maxCardLimit:N0} (3x net monthly income)."));
+            }
+            else if (product.Category == "Loans")
+            {
+                if (monthlyIncome < product.MinMonthlyIncome)
+                    return BadRequest(ApiResponse<object>.Fail($"Minimum monthly income for {product.Name} is ₹{product.MinMonthlyIncome:N0}."));
+
+                if (existingEmi > monthlyIncome * 0.5m)
+                    return BadRequest(ApiResponse<object>.Fail("Existing EMIs exceed 50% of your monthly income (FOIR limit)."));
+
+                var maxLoan = Math.Min(2500000m, Math.Round(netIncome * 24m, 0));
+                if (req.RequestedAmount > maxLoan)
+                    return BadRequest(ApiResponse<object>.Fail($"Requested loan amount ₹{req.RequestedAmount:N0} exceeds your salary-based limit of ₹{maxLoan:N0}."));
+            }
+            else if (product.ProductId == "fixed-deposit" && req.RequestedAmount < 10000m)
+            {
+                return BadRequest(ApiResponse<object>.Fail("Minimum Fixed Deposit amount is ₹10,000."));
+            }
+            else if (product.ProductId == "recurring-deposit" && req.RequestedAmount < 1000m)
+            {
+                return BadRequest(ApiResponse<object>.Fail("Minimum Recurring Deposit installment is ₹1,000/month."));
+            }
+        }
+
         var prefix = req.ProductId switch
         {
             "personal-loan" => "OB-PL",

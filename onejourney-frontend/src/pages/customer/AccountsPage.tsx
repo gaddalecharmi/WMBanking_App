@@ -79,7 +79,7 @@ export default function AccountsPage() {
             <Wallet className="h-6 w-6 text-accent" /> My OneBank Accounts
           </h1>
           <p className="text-xs text-text-secondary mt-1">
-            View masked account details, fictional demo balances, and mock transaction history.
+            View masked account details, balances, and transaction history.
           </p>
         </div>
 
@@ -97,6 +97,9 @@ export default function AccountsPage() {
                 <GenericStatusBadge status={a.accountStatus} />
               </div>
               <p className="font-mono text-sm text-text-secondary mt-1">{a.maskedAccountNumber}</p>
+              {a.debitCardLast4 && (
+                <p className="font-mono text-xs text-accent font-semibold mt-0.5">Debit Card: XXXX {a.debitCardLast4}</p>
+              )}
               <p className="text-2xl font-bold text-primary mt-3">{formatInr(a.balance)}</p>
               <p className="text-xs text-text-secondary mt-1">{a.branch}</p>
             </div>

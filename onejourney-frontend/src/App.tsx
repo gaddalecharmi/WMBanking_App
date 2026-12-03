@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from '@/context/AuthContext';
 import { ToastProvider } from '@/components/ui/ToastNotification';
 import { ProtectedRoute } from '@/components/shared/ProtectedRoute';
+import { FloatingChatbot } from '@/components/shared/FloatingChatbot';
 
 import WelcomePage from '@/pages/public/WelcomePage';
 import HelpPage from '@/pages/public/HelpPage';
@@ -99,6 +100,7 @@ function App() {
               />
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
+            <FloatingChatbot />
           </ToastProvider>
         </AuthProvider>
       </BrowserRouter>

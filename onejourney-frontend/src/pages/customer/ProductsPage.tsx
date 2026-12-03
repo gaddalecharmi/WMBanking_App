@@ -28,6 +28,7 @@ export interface BankingProductDto {
   tenureLabel: string;
   benefits: string[];
   eligibility: string[];
+  minMonthlyIncome?: number;
   requiredDocuments: string[];
   variants: { id: string; name: string; fee: string; perk: string }[];
 }
@@ -69,7 +70,7 @@ export default function ProductsPage() {
               <ShoppingBag className="h-6 w-6 text-accent" /> Products &amp; Services
             </h1>
             <p className="text-xs sm:text-sm text-text-secondary mt-1">
-              Explore OneBank Personal Loans, Credit Cards, Fixed Deposits, and Recurring Deposits. All rates &amp; offers are simulated for demo purposes.
+              Explore OneBank Personal Loans, Credit Cards, Fixed Deposits, and Recurring Deposits.
             </p>
           </div>
           <div className="flex gap-2 flex-wrap">
@@ -162,7 +163,7 @@ export default function ProductsPage() {
         <div className="rounded-xl bg-warning/10 border border-warning/30 p-3.5 text-xs text-text-primary flex items-center gap-2">
           <Landmark className="h-4 w-4 text-warning shrink-0" />
           <span>
-            <strong>Demo Disclaimer:</strong> Interest rates, fees, and eligibility checks are fictional demonstration values and do not represent real bank offers.
+            <strong>Note:</strong> Interest rates, fees, and eligibility checks are indicative and subject to final verification.
           </span>
         </div>
       </div>

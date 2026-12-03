@@ -36,7 +36,7 @@ export function StaffLayout({ children }: { children: React.ReactNode }) {
       <div className="bg-[#10243D] text-white text-xs py-1.5 px-4 text-center flex items-center justify-center gap-2 z-50">
         <ShieldCheck className="h-3.5 w-3.5 text-accent shrink-0" />
         <span>
-          <strong>STAFF PORTAL (DEMO MODE):</strong> Authorized Role — <strong>{user?.role}</strong>. All actions are audit-logged.
+          <strong>STAFF PORTAL:</strong> Authorized Role — <strong>{user?.role}</strong>. All actions are audit-logged.
         </span>
       </div>
 

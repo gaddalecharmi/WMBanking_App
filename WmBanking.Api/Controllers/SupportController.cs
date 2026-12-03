@@ -241,7 +241,8 @@ public sealed class SupportController : ControllerBase
             query = query.Where(x => x.t.Priority == priority);
 
         var items = await query
-            .OrderByDescending(x => x.t.UpdatedAt)
+            .OrderBy(x => x.t.Priority == "Critical" ? 0 : x.t.Priority == "High" ? 1 : x.t.Priority == "Medium" ? 2 : 3)
+            .ThenByDescending(x => x.t.UpdatedAt)
             .Select(x => new
             {
                 x.t.TicketId,
@@ -254,7 +255,17 @@ public sealed class SupportController : ControllerBase
                 x.t.RelatedApplicationId,
                 x.t.AssignedAgentId,
                 x.t.CreatedAt,
-                x.t.UpdatedAt
+                x.t.UpdatedAt,
+                aiSentiment = _db.TicketAIAnalyses
+                    .Where(a => a.TicketId == x.t.TicketId)
+                    .OrderByDescending(a => a.GeneratedAt)
+                    .Select(a => a.Sentiment)
+                    .FirstOrDefault(),
+                aiUrgency = _db.TicketAIAnalyses
+                    .Where(a => a.TicketId == x.t.TicketId)
+                    .OrderByDescending(a => a.GeneratedAt)
+                    .Select(a => a.Urgency)
+                    .FirstOrDefault()
             }).ToListAsync(ct);
 
         return Ok(ApiResponse<object>.Ok(items));

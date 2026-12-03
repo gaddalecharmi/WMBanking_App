@@ -241,7 +241,7 @@ export default function ProductDetailPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="text-base flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-accent" /> Demo Eligibility Check
+                  <Sparkles className="h-4 w-4 text-accent" /> Eligibility Check
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
@@ -280,10 +280,10 @@ export default function ProductDetailPage() {
                   <div className={`rounded-xl border p-3.5 space-y-1 ${eligResult.eligible ? 'bg-success/10 border-success/30' : 'bg-warning/10 border-warning/30'}`}>
                     <p className="font-bold text-primary flex items-center gap-1.5">
                       {eligResult.eligible ? <CheckCircle2 className="h-4 w-4 text-success" /> : <AlertCircle className="h-4 w-4 text-warning" />}
-                      {eligResult.eligible ? 'Eligible in Demo Simulation' : 'Does Not Meet Demo Criteria'}
+                      {eligResult.eligible ? 'Eligible' : 'Does Not Meet Criteria'}
                     </p>
                     {eligResult.estimatedMaxEligibleAmount > 0 && (
-                      <p className="text-text-primary">Estimated Demo Cap: <strong>{formatInr(eligResult.estimatedMaxEligibleAmount)}</strong></p>
+                      <p className="text-text-primary">Estimated Eligible Cap: <strong>{formatInr(eligResult.estimatedMaxEligibleAmount)}</strong></p>
                     )}
                     {eligResult.reasons.map((r) => (
                       <p key={r} className="text-danger">{r}</p>

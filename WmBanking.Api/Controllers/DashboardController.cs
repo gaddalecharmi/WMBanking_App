@@ -42,6 +42,7 @@ public sealed class DashboardController : ControllerBase
                     a.AccountId,
                     a.AccountReference,
                     a.MaskedAccountNumber,
+                    a.DebitCardLast4,
                     a.AccountType,
                     a.Branch,
                     a.AccountStatus,

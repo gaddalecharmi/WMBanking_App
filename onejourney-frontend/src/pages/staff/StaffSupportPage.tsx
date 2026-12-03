@@ -15,6 +15,8 @@ export default function StaffSupportPage() {
   const [tickets, setTickets] = useState<any[]>([]);
   const [selected, setSelected] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [priorityFilter, setPriorityFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
 
   const [replyText, setReplyText] = useState('');
   const [noteText, setNoteText] = useState('');
@@ -26,7 +28,11 @@ export default function StaffSupportPage() {
   const loadTickets = async () => {
     setLoading(true);
     try {
-      const { data } = await api.get<ApiResponse<any[]>>('/staff/tickets');
+      const params = new URLSearchParams();
+      if (priorityFilter !== 'All') params.set('priority', priorityFilter);
+      if (statusFilter !== 'All') params.set('status', statusFilter);
+      const qs = params.toString();
+      const { data } = await api.get<ApiResponse<any[]>>(`/staff/tickets${qs ? `?${qs}` : ''}`);
       if (data.success && data.data) setTickets(data.data);
     } finally {
       setLoading(false);
@@ -35,7 +41,7 @@ export default function StaffSupportPage() {
 
   useEffect(() => {
     loadTickets();
-  }, []);
+  }, [priorityFilter, statusFilter]);
 
   const openTicket = async (id: string) => {
     const { data } = await api.get<ApiResponse<any>>(`/staff/tickets/${id}`);
@@ -57,7 +63,8 @@ export default function StaffSupportPage() {
       if (data.success && data.data) {
         setAiResult(data.data);
         setEditableAiResponse(data.data.suggestedResponse);
-        addToast('success', 'AI Analysis Ready', 'Review the suggested response before sending.');
+        addToast('success', 'AI Analysis Ready', 'Ticket priority updated from AI analysis.');
+        await loadTickets();
       }
     } catch {
       addToast('error', 'AI Unavailable', 'AI Copilot could not run. You can still respond manually.');
@@ -107,10 +114,43 @@ export default function StaffSupportPage() {
           {/* LEFT PANEL: Ticket Inbox */}
           <div className="lg:col-span-3">
             <Card>
-              <CardHeader><CardTitle className="text-sm">Tickets ({tickets.length})</CardTitle></CardHeader>
+              <CardHeader className="space-y-2.5">
+                <CardTitle className="text-sm">Tickets ({tickets.length})</CardTitle>
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold text-text-secondary">Priority (First to Look Into)</p>
+                  <div className="flex flex-wrap gap-1">
+                    {['All', 'Critical', 'High', 'Medium', 'Low'].map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setPriorityFilter(p)}
+                        className={`px-2 py-1 rounded-md text-[11px] font-semibold ${
+                          priorityFilter === p ? 'bg-primary text-white' : 'bg-background border border-border text-text-secondary hover:text-primary'
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="h-8 w-full rounded-lg border border-border bg-white px-2 text-xs"
+                >
+                  <option value="All">All Statuses</option>
+                  <option value="Escalated">Escalated</option>
+                  <option value="Open">Open</option>
+                  <option value="InProgress">In Progress</option>
+                  <option value="WaitingForCustomer">Waiting For Customer</option>
+                  <option value="Resolved">Resolved</option>
+                </select>
+              </CardHeader>
               <CardContent className="space-y-2">
                 {loading ? (
                   <LoadingSpinner text="Loading..." />
+                ) : tickets.length === 0 ? (
+                  <p className="text-xs text-text-secondary py-6 text-center">No tickets match this filter.</p>
                 ) : tickets.map((t) => (
                   <div
                     key={t.ticketId}
@@ -124,7 +164,17 @@ export default function StaffSupportPage() {
                       <GenericStatusBadge status={t.status} />
                     </div>
                     <p className="font-semibold text-primary mt-1 line-clamp-1">{t.subject}</p>
-                    <p className="text-text-secondary mt-0.5">{t.customerName} • {t.priority}</p>
+                    <div className="flex items-center justify-between mt-1 gap-1">
+                      <span className="text-text-secondary truncate">{t.customerName}</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {t.aiSentiment && (
+                          <span className="text-[10px] text-text-secondary">{t.aiSentiment}</span>
+                        )}
+                        <Badge variant={t.priority === 'Critical' ? 'danger' : t.priority === 'High' ? 'warning' : t.priority === 'Medium' ? 'info' : 'secondary'}>
+                          {t.priority}
+                        </Badge>
+                      </div>
+                    </div>
                   </div>
                 ))}
               </CardContent>

@@ -58,14 +58,6 @@ export function CustomerLayout({ children, unreadCount = 0 }: CustomerLayoutProp
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
-      {/* Demo Notice Banner */}
-      <div className="bg-[#10243D] text-white text-xs py-1.5 px-4 text-center flex items-center justify-center gap-2 z-50">
-        <ShieldCheck className="h-3.5 w-3.5 text-accent shrink-0" />
-        <span>
-          <strong>DEMO MODE:</strong> This application is not connected to real banking systems. All balances &amp; transactions are fictional.
-        </span>
-      </div>
-
       <div className="flex flex-1">
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex lg:w-64 lg:flex-col bg-[#142B4A] text-white shrink-0">

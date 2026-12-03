@@ -34,6 +34,7 @@ public sealed class AccountsController : ControllerBase
                 a.AccountId,
                 a.AccountReference,
                 a.MaskedAccountNumber,
+                a.DebitCardLast4,
                 a.AccountType,
                 a.Branch,
                 a.AccountStatus,

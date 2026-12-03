@@ -44,7 +44,11 @@ try
     builder.Services.AddApplicationServices(builder.Configuration);
     builder.Services.AddSwaggerServices();
     builder.Services.AddControllers()
-        .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+        .AddJsonOptions(o =>
+        {
+            o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+            o.JsonSerializerOptions.Converters.Add(new UtcDateTimeConverter());
+        });
     builder.Services.AddEndpointsApiExplorer();
 
     builder.Services.AddCors(options =>
@@ -90,4 +94,16 @@ catch (Exception ex)
 finally
 {
     Log.CloseAndFlush();
+}
+
+internal sealed class UtcDateTimeConverter : System.Text.Json.Serialization.JsonConverter<DateTime>
+{
+    public override DateTime Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options)
+        => reader.GetDateTime();
+
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, DateTime value, System.Text.Json.JsonSerializerOptions options)
+    {
+        var utc = value.Kind == DateTimeKind.Utc ? value : DateTime.SpecifyKind(value, DateTimeKind.Utc);
+        writer.WriteStringValue(utc);
+    }
 }

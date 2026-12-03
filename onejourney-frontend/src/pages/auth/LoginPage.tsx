@@ -282,7 +282,7 @@ export default function LoginPage() {
             <>
               {resetDemoOtp && (
                 <div className="text-xs bg-accent-light p-2 rounded text-center">
-                  Demo OTP: <strong>{resetDemoOtp}</strong>
+                  Verification OTP: <strong>{resetDemoOtp}</strong>
                 </div>
               )}
               <OtpInput value={resetOtp} onChange={setResetOtp} />

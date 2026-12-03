@@ -33,6 +33,8 @@ public record AiAnalysisResponseDto(
     string AdvisoryNotice
 );
 
+public record ChatTurnDto(string Role, string Content);
+
 public interface IAISupportService
 {
     Task<AiAnalysisResponseDto> AnalyzeTicketAsync(
@@ -42,6 +44,12 @@ public interface IAISupportService
         IReadOnlyList<KycDocument> relatedDocs,
         string tone,
         string? requestedByAgentId,
+        CancellationToken ct = default);
+
+    Task<string> QuickChatAsync(
+        string message,
+        IReadOnlyList<ChatTurnDto> history,
+        string customerContext,
         CancellationToken ct = default);
 }
 

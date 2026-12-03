@@ -123,7 +123,7 @@ export default function DashboardPage() {
           </div>
           <div className="flex flex-wrap gap-3">
             <div className="rounded-xl bg-background px-4 py-2.5 border border-border">
-              <p className="text-[11px] text-text-secondary">Total Demo Balance</p>
+              <p className="text-[11px] text-text-secondary">Total Balance</p>
               <p className="text-lg font-bold text-primary">{formatInr(dashboard?.totalBalance ?? 0)}</p>
             </div>
             <div className="rounded-xl bg-accent-light/50 px-4 py-2.5 border border-accent/20">
@@ -229,8 +229,11 @@ export default function DashboardPage() {
                             <GenericStatusBadge status={acct.accountStatus} />
                           </div>
                           <p className="text-sm font-mono text-text-secondary mt-1">{acct.maskedAccountNumber}</p>
+                          {acct.debitCardLast4 && (
+                            <p className="text-xs font-mono text-accent font-semibold mt-0.5">Debit Card: XXXX {acct.debitCardLast4}</p>
+                          )}
                           <p className="text-2xl font-bold text-primary mt-3">{formatInr(acct.balance)}</p>
-                          <p className="text-[11px] text-text-secondary mt-0.5">Available Demo Balance</p>
+                          <p className="text-[11px] text-text-secondary mt-0.5">Available Balance</p>
                         </div>
                         <div className="pt-3 border-t border-border flex items-center justify-between text-xs text-text-secondary">
                           <span>{acct.branch}</span>

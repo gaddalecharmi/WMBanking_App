@@ -22,6 +22,7 @@ export interface BankAccountSummary {
   accountId: string;
   accountReference: string;
   maskedAccountNumber: string;
+  debitCardLast4?: string;
   accountType: string;
   branch: string;
   accountStatus: string;
@@ -31,6 +32,7 @@ export interface BankAccountSummary {
 export interface DiscoveredAccount {
   accountId: string;
   maskedAccountNumber: string;
+  debitCardLast4?: string;
   accountType: string;
   branch: string;
   isAlreadyRegistered: boolean;

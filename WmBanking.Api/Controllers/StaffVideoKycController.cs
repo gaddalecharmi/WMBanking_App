@@ -221,7 +221,7 @@ public sealed class StaffVideoKycController : ControllerBase
                 CustomerId = customer.CustomerId,
                 UserId = customer.ApplicationUserId,
                 Title = "Congratulations! Your OneBank account has been activated.",
-                Message = $"Your {account.AccountType} account ({account.MaskedAccountNumber}) is now active.",
+                Message = $"Your {account.AccountType} account ({account.MaskedAccountNumber}) is now active. Debit Card ending in {account.DebitCardLast4}.",
                 NotificationType = "Activation"
             });
         }
