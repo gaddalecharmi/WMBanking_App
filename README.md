@@ -2,7 +2,7 @@
 
 > **"Banking Made Simple. Every Step Clear."**
 
-EaseBanking (**OneBank**) is a full-stack Indian digital banking onboarding, product application, KYC verification, and multi-agent AI customer support demonstration platform built with **React + TypeScript + Vite**, **ASP.NET Core 10 Web API**, **Entity Framework Core**, **SQL Server**, and **Google Gemini AI**.
+EaseBanking (**OneBank**) is a full-stack Indian digital banking onboarding, product application, KYC verification, and multi-agent AI customer support demonstration platform built with **React + TypeScript + Vite**, **ASP.NET Core 10 Web API**, **Entity Framework Core**, **SQL Server**, and **OpenRouter  AI**.
 
 > **DEMO MODE NOTICE**: This is a student/assessment demonstration platform. It is **not** connected to real banking systems, UIDAI, or real payment rails. All accounts, balances, and transactions are fictional.
 
@@ -30,7 +30,7 @@ flowchart TD
     subgraph Data["Data & External Services"]
         SQL[("SQL Server\n(EaseBanking DB)")]
         FS[("Private File Vault\n(App_Data/uploads)")]
-        GEM["Google Gemini API\n(with Local Context Fallback)"]
+        GEM["OpenRouter  API\n(with Local Context Fallback)"]
     end
 
     W --> EC & NC
