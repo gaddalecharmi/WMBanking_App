@@ -1,4 +1,4 @@
-﻿# EaseBanking — OneBank Digital Banking Platform
+# EaseBanking — OneBank Digital Banking Platform
 
 > **"Banking Made Simple. Every Step Clear."**
 
@@ -129,5 +129,40 @@ dotnet test WmBanking.Api.Tests
 | **Customer Dashboard** | Time-based greeting, backend-derived **Action Center**, **Account Overview**, mock transactions, **PDF Statement** (`jsPDF`), and Recent Activity |
 | **Products & Applications** | Personal Loan, Credit Card (Classic/Rewards/Travel), Fixed Deposit, Recurring Deposit + Calculators + Eligibility Simulator + Draft saving + Status Timeline |
 | **KYC & Private Storage** | Individual KYC Updation Form + `IDocumentStorageService` with magic-byte (`%PDF`/JPG/PNG) inspection, SHA-256 deduplication, and rejection replacement |
-| **Multi-Agent AI Support** | Automated backend AI reply on every ticket/message + Staff 3-panel **AI Copilot** (Summary, Sentiment, 4-Tone Response, Next-Best Actions) |
-| **Security & Cloud Ready** | PBKDF2 salted hashing for MPIN/OTP, 5-attempt lockout, role-based `[Authorize]`, audit logging, and Azure App Service / Azure SQL / Blob Storage / Key Vault ready |
+| **Multi-Agent AI Support** | Automated backend AI reply on every ticket/message + Staff 3-panel **AI Copilot** (Summary, Sentiment, 4-Tone Response, Next-Best Actions) + Floating RAG Chatbot |
+| **Security & Storage** | PBKDF2 salted hashing for MPIN/OTP, real-time random 6-digit OTPs, 5-attempt lockout, role-based `[Authorize]`, audit logging, and private `App_Data/uploads` |
+
+---
+
+## Production Deployment (MonsterASP.NET + Netlify)
+
+### Step 1: Set Up Database on MonsterASP.NET
+1. Sign up / log in at [MonsterASP.NET](https://www.monsterasp.net/).
+2. Create an **MS SQL Server** database and note your **Server**, **Database**, **User Id**, and **Password**.
+3. Open **SQL Manager / WebQuery** in MonsterASP.NET and execute [`WmBanking.Api/init_db.sql`](WmBanking.Api/init_db.sql) to create all tables.
+
+### Step 2: Configure & Publish Backend to MonsterASP.NET
+1. Edit `WmBanking.Api/appsettings.Production.json` (gitignored) and replace:
+   - `YOUR_MONSTERASP_DB_PASSWORD` → your MS SQL Server password
+   - `REPLACE_WITH_A_STRONG_32_PLUS_CHARACTER_SECRET_KEY` → a random 32+ character JWT secret
+2. Ensure `WmBanking.Api/.env` contains your `OPENROUTER_API_KEY` (or configure `OPENROUTER_API_KEY` in MonsterASP.NET Website Environment Variables).
+3. Publish a self-contained build from the repo root:
+   ```powershell
+   dotnet publish WmBanking.Api/WmBanking.Api.csproj -c Release -r win-x64 --self-contained true -o ./publish_api
+   ```
+4. Copy `WmBanking.Api/.env` and `WmBanking.Api/appsettings.Production.json` into `./publish_api/` if not already included, zip the contents of `./publish_api/`, upload to MonsterASP.NET `wwwroot`, and extract.
+5. Note your live MonsterASP.NET domain (e.g., `https://your-site.runasp.net`) and verify `/swagger` or `/api/health` loads.
+
+### Step 3: Update `_redirects`, Push to GitHub & Deploy Frontend on Netlify
+1. Edit [`onejourney-frontend/public/_redirects`](onejourney-frontend/public/_redirects) and replace `YOUR-MONSTERASP-DOMAIN` with your live MonsterASP.NET domain (no trailing slash):
+   ```text
+   /api/*  https://YOUR-MONSTERASP-DOMAIN/api/:splat  200
+   /*      /index.html                                200
+   ```
+2. **Now push your code to GitHub** (`git add .`, `git commit -m "Configure MonsterASP.NET and Netlify deployment"`, `git push`).
+   *(Note: `.gitignore` automatically excludes `appsettings.Production.json`, `.env`, `bin/`, `obj/`, and `Logs/`.)*
+3. Log in to [Netlify](https://app.netlify.com) → **Add new site** → **Import an existing project** → Connect your GitHub repository:
+   - **Base directory**: `onejourney-frontend`
+   - **Build command**: `npm run build`
+   - **Publish directory**: `onejourney-frontend/dist`
+4. Click **Deploy site** and open your live `https://<site>.netlify.app` URL.

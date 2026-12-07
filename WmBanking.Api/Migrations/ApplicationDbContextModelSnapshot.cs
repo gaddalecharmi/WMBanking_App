@@ -689,6 +689,17 @@ namespace WmBanking.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int?>("AiConfidenceScore")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AiVerificationStatus")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("AiVerificationSummary")
+                        .HasMaxLength(600)
+                        .HasColumnType("nvarchar(600)");
+
                     b.Property<Guid?>("ApplicationId")
                         .HasColumnType("uniqueidentifier");
 

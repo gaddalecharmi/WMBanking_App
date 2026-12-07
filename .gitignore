@@ -11,6 +11,7 @@ build/
 bin/
 obj/
 out/
+publish_api/
 
 ## Environment variables
 .env
@@ -41,6 +42,10 @@ npm-debug.log*
 ## Testing
 coverage/
 TestResults/
+
+## Publish & Archives
+publish_api/
+*.zip
 
 ## .NET
 *.nupkg

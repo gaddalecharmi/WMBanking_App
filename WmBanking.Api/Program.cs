@@ -55,23 +55,34 @@ try
     {
         options.AddPolicy("AllowFrontend", policy =>
         {
-            policy.WithOrigins("http://localhost:5173")
-                  .AllowAnyHeader()
-                  .AllowAnyMethod()
-                  .AllowCredentials();
+            policy.SetIsOriginAllowed(origin =>
+                {
+                    if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
+                    return uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                        || uri.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)
+                        || uri.Host.EndsWith(".vercel.app", StringComparison.OrdinalIgnoreCase)
+                        || uri.Host.EndsWith(".netlify.app", StringComparison.OrdinalIgnoreCase);
+                })
+                .AllowAnyHeader()
+                .AllowAnyMethod()
+                .AllowCredentials();
         });
     });
 
     var app = builder.Build();
 
-    // Seed roles and demo data
-    await DemoDataSeeder.SeedAsync(app.Services);
-
-    if (app.Environment.IsDevelopment())
+    // Seed roles and demo data (idempotent)
+    try
     {
-        app.UseSwagger();
-        app.UseSwaggerUI(o => o.SwaggerEndpoint("/swagger/v1/swagger.json", "EaseBanking API v1"));
+        await DemoDataSeeder.SeedAsync(app.Services);
     }
+    catch (Exception seedEx)
+    {
+        Log.Error(seedEx, "DemoDataSeeder failed during startup.");
+    }
+
+    app.UseSwagger();
+    app.UseSwaggerUI(o => o.SwaggerEndpoint("/swagger/v1/swagger.json", "EaseBanking API v1"));
 
     app.UseMiddleware<ExceptionHandlingMiddleware>();
     app.Use(async (context, next) =>
@@ -83,6 +94,7 @@ try
     app.UseCors("AllowFrontend");
     app.UseAuthentication();
     app.UseAuthorization();
+    app.MapGet("/health", () => Results.Ok(new { status = "Healthy", application = "EaseBanking API" }));
     app.MapControllers();
 
     app.Run();
