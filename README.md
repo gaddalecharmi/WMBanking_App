@@ -113,10 +113,9 @@ dotnet test WmBanking.Api.Tests
 
 | Role | Name | Login Identifier | Credential / MPIN | Portal Access |
 | :--- | :--- | :--- | :--- | :--- |
-| **Customer (Active)** | Kiran Verma | Mobile: `9988776655` | MPIN: `258046` | `/dashboard`, `/accounts`, `/products`, `/applications`, `/kyc-documents`, `/support`, `/profile` |
+| **Customer (Active)** | Kiran Verma | Mobile: `9988776655` | MPIN: `033004` | `/dashboard`, `/accounts`, `/products`, `/applications`, `/kyc-documents`, `/support`, `/profile` |
 | **Existing Customer (Unlinked)** | Rahul Sharma | Mobile: `9876543210` | Card Last-4: `7891` or `3456` | Test `/existing-customer` registration flow |
-| **KYC / Bank Reviewer** | Neha Kapoor | `reviewer@onebank.demo` | `Reviewer@123` | `/staff/applications`, `/staff/video-kyc`, `/staff/support` |
-| **Video KYC Agent** | Priya Mehta | `agent@onebank.demo` | `Agent@123` | `/staff/applications`, `/staff/video-kyc`, `/staff/support` |
+| **KYC Agent / Bank Reviewer** | Priya Mehta | `agent@onebank.demo` | `Agent@123` | `/staff/applications`, `/staff/video-kyc`, `/staff/support` |
 | **Admin** | Vikram Singh | `admin@onebank.demo` | `Admin@123` | Full Staff Portal + `/staff/audit` |
 
 ---
@@ -134,7 +133,7 @@ dotnet test WmBanking.Api.Tests
 
 ---
 
-## Production Deployment (MonsterASP.NET + Netlify)
+## Production Deployment (MonsterASP.NET + Vercel)
 
 ### Step 1: Set Up Database on MonsterASP.NET
 1. Sign up / log in at [MonsterASP.NET](https://www.monsterasp.net/).
@@ -153,16 +152,16 @@ dotnet test WmBanking.Api.Tests
 4. Copy `WmBanking.Api/.env` and `WmBanking.Api/appsettings.Production.json` into `./publish_api/` if not already included, zip the contents of `./publish_api/`, upload to MonsterASP.NET `wwwroot`, and extract.
 5. Note your live MonsterASP.NET domain (e.g., `https://your-site.runasp.net`) and verify `/swagger` or `/api/health` loads.
 
-### Step 3: Update `_redirects`, Push to GitHub & Deploy Frontend on Netlify
+### Step 3: Update `_redirects`, Push to GitHub & Deploy Frontend on Vercel
 1. Edit [`onejourney-frontend/public/_redirects`](onejourney-frontend/public/_redirects) and replace `YOUR-MONSTERASP-DOMAIN` with your live MonsterASP.NET domain (no trailing slash):
    ```text
    /api/*  https://YOUR-MONSTERASP-DOMAIN/api/:splat  200
    /*      /index.html                                200
    ```
-2. **Now push your code to GitHub** (`git add .`, `git commit -m "Configure MonsterASP.NET and Netlify deployment"`, `git push`).
+2. **Now push your code to GitHub** (`git add .`, `git commit -m "Configure MonsterASP.NET and Vercel deployment"`, `git push`).
    *(Note: `.gitignore` automatically excludes `appsettings.Production.json`, `.env`, `bin/`, `obj/`, and `Logs/`.)*
-3. Log in to [Netlify](https://app.netlify.com) → **Add new site** → **Import an existing project** → Connect your GitHub repository:
+3. Log in to [Vercel](https://app.Vercel.com) → **Add new site** → **Import an existing project** → Connect your GitHub repository:
    - **Base directory**: `onejourney-frontend`
    - **Build command**: `npm run build`
    - **Publish directory**: `onejourney-frontend/dist`
-4. Click **Deploy site** and open your live `https://<site>.netlify.app` URL.
+4. Click **Deploy site** and open your live `https://<site>.Vercel.app` URL.
