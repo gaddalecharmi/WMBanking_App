@@ -85,12 +85,18 @@ public sealed class KycController : ControllerBase
     public async Task<IActionResult> GetMyDocuments(CancellationToken ct)
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        var customer = await _db.Customers.FirstOrDefaultAsync(c => c.ApplicationUserId == userId, ct);
+        var customer = await ResolveOrCreateCustomerAsync(userId, ct);
         if (customer is null) return Ok(ApiResponse<object>.Ok(Array.Empty<object>()));
 
-        var docs = await _db.KycDocuments
+        var onboardingAppIds = await _db.AccountOpeningApplications
             .AsNoTracking()
-            .Where(d => d.CustomerId == customer.CustomerId)
+            .Where(a => a.CustomerId == customer.CustomerId)
+            .Select(a => a.ApplicationId)
+            .ToListAsync(ct);
+
+        var rawDocs = await _db.KycDocuments
+            .AsNoTracking()
+            .Where(d => d.CustomerId == customer.CustomerId || (d.ApplicationId.HasValue && onboardingAppIds.Contains(d.ApplicationId.Value)))
             .OrderByDescending(d => d.UploadedAt)
             .Select(d => new
             {
@@ -111,6 +117,17 @@ public sealed class KycController : ControllerBase
                 d.ReviewedAt
             }).ToListAsync(ct);
 
+        var docs = rawDocs
+            .GroupBy(d => d.DocumentType, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g
+                .OrderBy(d => d.VerificationStatus == "Verified" ? 0
+                    : d.VerificationStatus is "UnderReview" or "AiVerified" ? 1
+                    : d.VerificationStatus == "Uploaded" ? 2 : 3)
+                .ThenByDescending(d => d.UploadedAt)
+                .First())
+            .OrderByDescending(d => d.UploadedAt)
+            .ToList();
+
         return Ok(ApiResponse<object>.Ok(docs));
     }
 
@@ -127,7 +144,7 @@ public sealed class KycController : ControllerBase
         CancellationToken ct)
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        var customer = await _db.Customers.FirstOrDefaultAsync(c => c.ApplicationUserId == userId, ct);
+        var customer = await ResolveOrCreateCustomerAsync(userId, ct);
         if (customer is null) return BadRequest(ApiResponse<object>.Fail("Customer profile not found."));
 
         (string storageKey, string safeName, long fileSize, string contentType, string fileHash) saved;
@@ -143,18 +160,31 @@ public sealed class KycController : ControllerBase
         // Prevent duplicate identical upload for the same document type
         if (!replaceDocumentId.HasValue)
         {
-            var duplicate = await _db.KycDocuments.AnyAsync(d =>
+            var existingDoc = await _db.KycDocuments.FirstOrDefaultAsync(d =>
                 d.CustomerId == customer.CustomerId &&
                 d.DocumentType == documentType &&
                 d.FileHash == saved.fileHash, ct);
-            if (duplicate)
+            if (existingDoc is not null)
             {
                 await _storage.DeleteAsync(saved.storageKey, ct);
+                if (existingDoc.VerificationStatus is "Verified" or "UnderReview" or "AiVerified" or "Uploaded")
+                {
+                    return Ok(ApiResponse<object>.Ok(new
+                    {
+                        existingDoc.DocumentId,
+                        existingDoc.DocumentType,
+                        existingDoc.FileName,
+                        existingDoc.FileSize,
+                        existingDoc.VerificationStatus,
+                        existingDoc.UploadedAt
+                    }, "This document is already on file and ready for review."));
+                }
                 return Conflict(ApiResponse<object>.Fail($"This exact file has already been uploaded as {documentType}."));
             }
         }
 
         var resolvedDocType = string.IsNullOrWhiteSpace(documentType) ? "Identity Proof" : documentType.Trim();
+        var holderName = $"{customer.FirstName} {customer.LastName}".Trim();
         var aiCheck = await _docVerifier.VerifyDocumentAsync(
             resolvedDocType,
             documentNumber,
@@ -163,6 +193,7 @@ public sealed class KycController : ControllerBase
             saved.safeName,
             saved.contentType,
             saved.fileSize,
+            holderName,
             ct);
 
         if (aiCheck.AiStatus == "AiFlagged")
@@ -277,6 +308,48 @@ public sealed class KycController : ControllerBase
         _db.KycDocuments.Remove(doc);
         await _db.SaveChangesAsync(ct);
         return Ok(ApiResponse<object>.Ok(new { deleted = true }, "Document removed."));
+    }
+
+    private async Task<Customer?> ResolveOrCreateCustomerAsync(string? userId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(userId)) return null;
+
+        var customer = await _db.Customers.FirstOrDefaultAsync(c => c.ApplicationUserId == userId, ct);
+        if (customer is not null) return customer;
+
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null) return null;
+
+        if (!string.IsNullOrWhiteSpace(user.PhoneNumber))
+        {
+            var appCustomerId = await _db.AccountOpeningApplications
+                .Where(a => a.MobileNumber == user.PhoneNumber && a.CustomerId != null)
+                .OrderByDescending(a => a.LastUpdatedAt)
+                .Select(a => a.CustomerId)
+                .FirstOrDefaultAsync(ct);
+
+            if (appCustomerId.HasValue)
+            {
+                customer = await _db.Customers.FirstOrDefaultAsync(c => c.CustomerId == appCustomerId.Value, ct);
+                if (customer is not null)
+                {
+                    customer.ApplicationUserId = user.Id;
+                    await _db.SaveChangesAsync(ct);
+                    return customer;
+                }
+            }
+        }
+
+        var parts = (user.FullName ?? "OneBank Customer").Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        customer = new Customer
+        {
+            ApplicationUserId = user.Id,
+            FirstName = parts.Length > 0 ? parts[0] : "OneBank",
+            LastName = parts.Length > 1 ? parts[1] : "Customer",
+        };
+        _db.Customers.Add(customer);
+        await _db.SaveChangesAsync(ct);
+        return customer;
     }
 }
 

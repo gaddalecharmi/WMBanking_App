@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using WmBanking.Api.Data;
 using WmBanking.Api.DTOs;
+using WmBanking.Api.Interfaces;
 using WmBanking.Api.Models;
 using WmBanking.Api.Services;
 
@@ -18,6 +19,8 @@ public sealed class OnboardingController : ControllerBase
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly SecurityService _security;
     private readonly IWebHostEnvironment _env;
+    private readonly IDocumentStorageService _storage;
+    private readonly IDocumentVerificationService _docVerifier;
 
     private static readonly string[] DefaultSlotStarts =
     [
@@ -35,12 +38,16 @@ public sealed class OnboardingController : ControllerBase
         ApplicationDbContext db,
         UserManager<ApplicationUser> userManager,
         SecurityService security,
-        IWebHostEnvironment env)
+        IWebHostEnvironment env,
+        IDocumentStorageService storage,
+        IDocumentVerificationService docVerifier)
     {
         _db = db;
         _userManager = userManager;
         _security = security;
         _env = env;
+        _storage = storage;
+        _docVerifier = docVerifier;
     }
 
     public record StartOnboardingRequest(string MobileNumber, string AccountType = "Savings");
@@ -58,14 +65,27 @@ public sealed class OnboardingController : ControllerBase
         if (!otpVerified)
             return Unauthorized(ApiResponse<object>.Fail("Please verify your mobile number via OTP first."));
 
-        var count = await _db.AccountOpeningApplications.CountAsync();
-        var reference = $"OBK-{DateTime.UtcNow.Year}-{(count + 101):D6}";
+        var targetType = string.IsNullOrWhiteSpace(req.AccountType) ? "Savings" : req.AccountType.Trim();
+        var existingUser = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.PhoneNumber == mobile);
+        if (existingUser is not null)
+        {
+            var existingCustomer = await _db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.ApplicationUserId == existingUser.Id);
+            if (existingCustomer is not null && await _db.BankAccounts.AnyAsync(a =>
+                a.CustomerId == existingCustomer.CustomerId &&
+                a.AccountType == targetType &&
+                a.AccountStatus != "Closed"))
+            {
+                return Conflict(ApiResponse<object>.Fail($"You already have an active {targetType} account. Only one {targetType} account is allowed per person."));
+            }
+        }
+
+        var reference = $"OBK-{DateTime.UtcNow.Year}-{System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000, 999999)}";
 
         var app = new AccountOpeningApplication
         {
             ApplicationReference = reference,
             MobileNumber = mobile,
-            AccountType = string.IsNullOrWhiteSpace(req.AccountType) ? "Savings" : req.AccountType,
+            AccountType = targetType,
             ApplicationStatus = "OtpVerified",
         };
         _db.AccountOpeningApplications.Add(app);
@@ -189,26 +209,48 @@ public sealed class OnboardingController : ControllerBase
         if (string.IsNullOrWhiteSpace(ext) || !AllowedExtensions.Contains(ext) || !AllowedMimeTypes.Contains(file.ContentType))
             return BadRequest(ApiResponse<object>.Fail("Only PDF, JPG, and PNG files are permitted."));
 
-        // Store safely outside wwwroot
-        var uploadDir = Path.Combine(_env.ContentRootPath, "App_Data", "uploads");
-        Directory.CreateDirectory(uploadDir);
+        var saved = await _storage.SaveAsync(file, HttpContext.RequestAborted);
+        var resolvedDocType = string.IsNullOrWhiteSpace(documentType) ? "Identity Proof" : documentType.Trim();
 
-        var storageKey = $"{Guid.NewGuid():N}{ext.ToLowerInvariant()}";
-        var fullPath = Path.Combine(uploadDir, storageKey);
-        await using (var stream = new FileStream(fullPath, FileMode.Create))
+        string? holderName = null;
+        if (app.CustomerId.HasValue)
         {
-            await file.CopyToAsync(stream);
+            var cust = await _db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.CustomerId == app.CustomerId.Value);
+            if (cust is not null) holderName = $"{cust.FirstName} {cust.LastName}".Trim();
+        }
+
+        var aiCheck = await _docVerifier.VerifyDocumentAsync(
+            resolvedDocType,
+            null,
+            null,
+            saved.StorageKey,
+            saved.SafeFileName,
+            saved.ContentType,
+            saved.FileSize,
+            holderName,
+            HttpContext.RequestAborted);
+
+        if (aiCheck.AiStatus == "AiFlagged")
+        {
+            await _storage.DeleteAsync(saved.StorageKey, HttpContext.RequestAborted);
+            return BadRequest(ApiResponse<object>.Fail(
+                $"You uploaded the wrong document for {resolvedDocType}. Please upload the correct {resolvedDocType}. ({aiCheck.Summary})"));
         }
 
         var doc = new KycDocument
         {
             ApplicationId = applicationId,
-            DocumentType = string.IsNullOrWhiteSpace(documentType) ? "Identity Proof" : documentType.Trim(),
-            StorageKey = storageKey,
-            FileName = Path.GetFileName(file.FileName),
-            FileSize = file.Length,
-            MimeType = file.ContentType,
-            VerificationStatus = "Uploaded",
+            CustomerId = app.CustomerId,
+            DocumentType = resolvedDocType,
+            StorageKey = saved.StorageKey,
+            FileHash = saved.FileHash,
+            FileName = saved.SafeFileName,
+            FileSize = saved.FileSize,
+            MimeType = saved.ContentType,
+            VerificationStatus = "UnderReview",
+            AiVerificationStatus = aiCheck.AiStatus,
+            AiConfidenceScore = aiCheck.ConfidenceScore,
+            AiVerificationSummary = aiCheck.Summary,
         };
         _db.KycDocuments.Add(doc);
         app.LastUpdatedAt = DateTime.UtcNow;
@@ -445,6 +487,9 @@ public sealed class OnboardingController : ControllerBase
             staffMessage = verif?.Comments ?? app.RejectionReason,
             submittedAt = app.SubmittedAt,
             lastUpdatedAt = app.LastUpdatedAt,
+            appointmentStatus = appt?.AppointmentStatus,
+            appointmentDate = appt?.AppointmentDate.ToString("dd MMM yyyy"),
+            appointmentSlot = appt is not null ? $"{appt.StartTime} - {appt.EndTime} IST" : null,
             timeline
         }));
     }

@@ -15,6 +15,7 @@ public interface IDocumentVerificationService
         string fileName,
         string mimeType,
         long fileSize,
+        string? expectedHolderName = null,
         CancellationToken ct = default);
 }
 

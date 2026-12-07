@@ -75,6 +75,42 @@ export default function ProductApplicationDetailPage() {
                 <p className="text-danger font-medium pt-1">Reason: {data.rejectionReason}</p>
               )}
             </div>
+
+            {data.fulfillment && (
+              <div className="rounded-xl border border-success/30 bg-success/5 p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-success/20 pb-3">
+                  <div>
+                    <p className="text-sm font-bold text-primary flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 text-success" /> {data.fulfillment.title}
+                    </p>
+                    <p className="text-xs text-text-secondary mt-0.5">
+                      {data.fulfillment.referenceLabel}: <strong className="font-mono text-primary">{data.fulfillment.referenceValue}</strong>
+                    </p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => navigate('/accounts')}>
+                    View My Accounts
+                  </Button>
+                </div>
+
+                <div className="grid sm:grid-cols-3 gap-3 text-xs">
+                  {data.fulfillment.metrics?.map((m: any) => (
+                    <div key={m.label} className="rounded-lg bg-white border border-border p-3">
+                      <span className="text-text-secondary block">{m.label}</span>
+                      <strong className="text-primary text-sm mt-0.5 block">{m.value}</strong>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="text-xs space-y-1">
+                  <p className="font-semibold text-primary">What Happens Next:</p>
+                  <ul className="space-y-1 text-text-secondary list-disc pl-4">
+                    {data.fulfillment.nextSteps?.map((step: string, i: number) => (
+                      <li key={i}>{step}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
 

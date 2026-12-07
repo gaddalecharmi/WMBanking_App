@@ -89,7 +89,8 @@ public sealed class StaffApplicationsController : ControllerBase
         if (app is null) return NotFound();
 
         var customer = await _db.Customers.FirstOrDefaultAsync(c => c.CustomerId == app.CustomerId, ct);
-        var docs = await _db.KycDocuments
+        var rawDocs = await _db.KycDocuments
+            .AsNoTracking()
             .Where(d => d.CustomerId == app.CustomerId)
             .OrderByDescending(d => d.UploadedAt)
             .Select(d => new
@@ -107,6 +108,17 @@ public sealed class StaffApplicationsController : ControllerBase
                 d.UploadedAt,
                 d.ReviewedAt
             }).ToListAsync(ct);
+
+        var docs = rawDocs
+            .GroupBy(d => d.DocumentType, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g
+                .OrderBy(d => d.VerificationStatus == "Verified" ? 0
+                    : d.VerificationStatus is "UnderReview" or "AiVerified" ? 1
+                    : d.VerificationStatus == "Uploaded" ? 2 : 3)
+                .ThenByDescending(d => d.UploadedAt)
+                .First())
+            .OrderByDescending(d => d.UploadedAt)
+            .ToList();
 
         var history = await _db.ApplicationStatusHistories
             .Where(h => h.ApplicationId == applicationId)
@@ -148,11 +160,27 @@ public sealed class StaffApplicationsController : ControllerBase
         var staffName = User.FindFirstValue(ClaimTypes.Name) ?? "Staff Reviewer";
         var app = await _db.ProductApplications.FirstOrDefaultAsync(a => a.ApplicationId == applicationId, ct);
         if (app is null) return NotFound();
+        if (app.Status == "Approved")
+            return BadRequest(ApiResponse<object>.Fail("Application is already approved."));
 
         var prev = app.Status;
+        var now = DateTime.UtcNow;
+        var suffix = (Math.Abs(app.ApplicationId.GetHashCode()) % 9000 + 1000).ToString();
+
+        var fulfillmentNote = app.ProductId switch
+        {
+            "credit-card" => $"Virtual {app.VariantName ?? "OneBank"} Credit Card (XXXX XXXX XXXX {suffix}) activated with ₹{app.RequestedAmount:N0} limit. Physical card dispatched (3-5 business days).",
+            "personal-loan" => $"Loan Account OBK-LN-{suffix} sanctioned for ₹{app.RequestedAmount:N0} at 10.75% p.a. and disbursed to your linked OneBank account.",
+            "fixed-deposit" => $"Fixed Deposit Certificate OBK-FD-{suffix} issued for ₹{app.RequestedAmount:N0} ({app.TenureMonths ?? 12} months at 7.15% p.a.).",
+            "recurring-deposit" => $"Recurring Deposit Account OBK-RD-{suffix} opened for ₹{app.RequestedAmount:N0}/month ({app.TenureMonths ?? 12} months at 6.90% p.a.).",
+            _ => "Your application has been approved."
+        };
+
         app.Status = "Approved";
-        app.StaffMessage = req?.CustomerMessage ?? "Your application has been approved.";
-        app.LastUpdatedAt = DateTime.UtcNow;
+        app.StaffMessage = string.IsNullOrWhiteSpace(req?.CustomerMessage) || req.CustomerMessage == "Congratulations! Your OneBank application has been approved."
+            ? fulfillmentNote
+            : $"{req.CustomerMessage.Trim()} {fulfillmentNote}";
+        app.LastUpdatedAt = now;
 
         _db.ApplicationStatusHistories.Add(new ApplicationStatusHistory
         {
@@ -168,12 +196,34 @@ public sealed class StaffApplicationsController : ControllerBase
         var customer = await _db.Customers.FirstOrDefaultAsync(c => c.CustomerId == app.CustomerId, ct);
         if (customer is not null)
         {
+            if (app.ProductId == "personal-loan")
+            {
+                var linkedAcct = await _db.BankAccounts
+                    .Where(a => a.CustomerId == customer.CustomerId && a.AccountStatus == "Active")
+                    .OrderBy(a => a.AccountType == "Savings" ? 0 : 1)
+                    .FirstOrDefaultAsync(ct);
+
+                if (linkedAcct is not null)
+                {
+                    linkedAcct.Balance += app.RequestedAmount;
+                    _db.MockTransactions.Add(new MockTransaction
+                    {
+                        AccountId = linkedAcct.AccountId,
+                        TransactionDate = now,
+                        Description = $"Personal Loan Disbursement ({app.ApplicationReference})",
+                        TransactionType = "Credit",
+                        Amount = app.RequestedAmount,
+                        ReferenceNumber = $"LN-{suffix}"
+                    });
+                }
+            }
+
             _db.Notifications.Add(new Notification
             {
                 CustomerId = customer.CustomerId,
                 UserId = customer.ApplicationUserId,
-                Title = "Application Approved!",
-                Message = $"Congratulations! Your {app.ProductName} ({app.ApplicationReference}) has been approved.",
+                Title = $"{app.ProductName} Approved!",
+                Message = fulfillmentNote,
                 NotificationType = "ApplicationUpdate"
             });
         }

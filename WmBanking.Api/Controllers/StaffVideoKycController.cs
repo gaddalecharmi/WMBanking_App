@@ -117,6 +117,24 @@ public sealed class StaffVideoKycController : ControllerBase
             appt.AppointmentStatus = "InProgress";
             appt.AgentId = agentId;
             appt.UpdatedAt = DateTime.UtcNow;
+
+            var app = await _db.AccountOpeningApplications.FirstOrDefaultAsync(a => a.ApplicationId == applicationId);
+            if (app?.CustomerId is Guid custId)
+            {
+                var customer = await _db.Customers.FirstOrDefaultAsync(c => c.CustomerId == custId);
+                if (customer is not null)
+                {
+                    _db.Notifications.Add(new Notification
+                    {
+                        CustomerId = customer.CustomerId,
+                        UserId = customer.ApplicationUserId,
+                        Title = "Video KYC Session Started",
+                        Message = $"Your KYC Agent has started the Video KYC session for {app.ApplicationReference}. Open your Dashboard Action Center to join now.",
+                        NotificationType = "ActionRequired"
+                    });
+                }
+            }
+
             await _db.SaveChangesAsync();
         }
 
@@ -193,6 +211,38 @@ public sealed class StaffVideoKycController : ControllerBase
 
         if (!app.CustomerId.HasValue)
             return BadRequest(ApiResponse<object>.Fail("Customer profile missing for this application."));
+
+        if (app.ApplicationStatus == "AccountActivated")
+            return BadRequest(ApiResponse<object>.Fail("This application has already been activated."));
+
+        var alreadyHasAccountType = await _db.BankAccounts.AnyAsync(a =>
+            a.CustomerId == app.CustomerId.Value &&
+            a.AccountType == app.AccountType &&
+            a.AccountStatus != "Closed");
+        if (alreadyHasAccountType)
+        {
+            var reason = $"Customer already has an active {app.AccountType} account. Only one {app.AccountType} account is permitted per person.";
+            app.ApplicationStatus = "Rejected";
+            app.RejectionReason = reason;
+            app.LastUpdatedAt = DateTime.UtcNow;
+
+            var existingCust = await _db.Customers.FirstOrDefaultAsync(c => c.CustomerId == app.CustomerId.Value);
+            if (existingCust is not null)
+            {
+                _db.Notifications.Add(new Notification
+                {
+                    CustomerId = existingCust.CustomerId,
+                    UserId = existingCust.ApplicationUserId,
+                    Title = $"Duplicate {app.AccountType} Application Closed",
+                    Message = $"Your application {app.ApplicationReference} was not activated because you already have an active {app.AccountType} account.",
+                    NotificationType = "ApplicationUpdate"
+                });
+            }
+
+            await _db.SaveChangesAsync();
+            await _security.WriteAuditAsync(agentId, "DuplicateAccountApplicationRejected", "AccountOpeningApplication", applicationId.ToString(), reason);
+            return BadRequest(ApiResponse<object>.Fail(reason));
+        }
 
         var now = DateTime.UtcNow;
         var last4 = Random.Shared.Next(1000, 9999).ToString();

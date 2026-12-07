@@ -557,7 +557,7 @@ export default function OpenAccountFlow() {
               <div className="space-y-5">
                 <div className="flex items-center gap-3">
                   <UploadCloud className="h-6 w-6 text-accent" />
-                  <h2 className="text-xl font-bold text-primary">Step 4: Upload Mock KYC Documents</h2>
+                  <h2 className="text-xl font-bold text-primary">Step 4: Upload Required KYC Documents</h2>
                 </div>
 
                 <div className="grid sm:grid-cols-3 gap-4 items-end">
@@ -569,6 +569,8 @@ export default function OpenAccountFlow() {
                       className="h-11 w-full rounded-lg border border-border bg-white px-3 text-sm text-primary"
                     >
                       <option value="PAN Card">PAN Card</option>
+                      <option value="Aadhaar Card">Aadhaar Card</option>
+                      <option value="SSC Certificate">SSC Certificate</option>
                       <option value="Identity Proof">Identity Proof</option>
                       <option value="Address Proof">Address Proof</option>
                       <option value="Photograph">Photograph</option>
@@ -595,7 +597,7 @@ export default function OpenAccountFlow() {
                 <div className="space-y-2">
                   {uploadedDocs.length === 0 ? (
                     <p className="text-xs text-text-secondary text-center py-6 border border-dashed border-border rounded-xl">
-                      No documents uploaded yet. Upload at least 1 test document to proceed.
+                      Please upload both your PAN Card and Aadhaar Card (or Identity Proof) to proceed.
                     </p>
                   ) : (
                     uploadedDocs.map((d) => (
@@ -614,7 +616,17 @@ export default function OpenAccountFlow() {
 
                 <div className="flex justify-between pt-2">
                   <Button variant="outline" onClick={() => setStep(2)}><ArrowLeft className="h-4 w-4" /> Back</Button>
-                  <Button disabled={uploadedDocs.length === 0} onClick={() => setStep(4)}>
+                  <Button
+                    onClick={() => {
+                      const hasPan = uploadedDocs.some((d) => d.documentType === 'PAN Card');
+                      const hasId = uploadedDocs.some((d) => d.documentType === 'Aadhaar Card' || d.documentType === 'Identity Proof');
+                      if (!hasPan || !hasId) {
+                        addToast('warning', 'Required Documents', 'Please upload both PAN Card and Aadhaar Card (or Identity Proof) before scheduling Video KYC.');
+                        return;
+                      }
+                      setStep(4);
+                    }}
+                  >
                     Continue to Video KYC Slot <ArrowRight className="h-4 w-4" />
                   </Button>
                 </div>

@@ -96,13 +96,21 @@ public sealed class DashboardController : ControllerBase
 
         if (customer is not null)
         {
+            var activeAccountTypes = await _db.BankAccounts
+                .AsNoTracking()
+                .Where(a => a.CustomerId == customer.CustomerId && a.AccountStatus != "Closed")
+                .Select(a => a.AccountType)
+                .ToListAsync(ct);
+
             var apps = await _db.AccountOpeningApplications
+                .AsNoTracking()
                 .Where(a => a.CustomerId == customer.CustomerId || a.MobileNumber == user.PhoneNumber)
                 .ToListAsync(ct);
 
             foreach (var app in apps)
             {
                 var rejectedDocs = await _db.KycDocuments
+                    .AsNoTracking()
                     .Where(d => d.ApplicationId == app.ApplicationId &&
                         (d.VerificationStatus == "Rejected" || d.VerificationStatus == "ResubmissionRequired"))
                     .ToListAsync(ct);
@@ -125,6 +133,9 @@ public sealed class DashboardController : ControllerBase
 
                 if (app.ApplicationStatus is "Draft" or "OtpVerified" or "DocumentsPending")
                 {
+                    if (activeAccountTypes.Contains(app.AccountType, StringComparer.OrdinalIgnoreCase))
+                        continue;
+
                     actions.Add(new
                     {
                         id = $"app-incomplete-{app.ApplicationId}",
@@ -133,29 +144,34 @@ public sealed class DashboardController : ControllerBase
                         reference = app.ApplicationReference,
                         priority = "Medium",
                         status = app.ApplicationStatus,
-                        actionLabel = "Track Application",
-                        actionUrl = $"/applications/{app.ApplicationId}",
+                        actionLabel = "Resume Application",
+                        actionUrl = "/open-account",
                         deadline = (string?)null
                     });
                 }
                 else if (app.ApplicationStatus is "AppointmentScheduled" or "VideoKycPending")
                 {
                     var appt = await _db.VideoKycAppointments
-                        .Where(v => v.ApplicationId == app.ApplicationId && v.AppointmentStatus == "Scheduled")
+                        .AsNoTracking()
+                        .Where(v => v.ApplicationId == app.ApplicationId &&
+                                    (v.AppointmentStatus == "InProgress" || v.AppointmentStatus == "Scheduled"))
                         .OrderByDescending(v => v.CreatedAt)
                         .FirstOrDefaultAsync(ct);
 
+                    var isLive = appt?.AppointmentStatus == "InProgress";
                     actions.Add(new
                     {
                         id = $"appt-{app.ApplicationId}",
-                        title = "Upcoming Video KYC Appointment",
-                        description = appt is not null
-                            ? $"Keep your original PAN and ID proof ready for {appt.AppointmentDate:dd MMM yyyy} at {appt.StartTime} IST."
-                            : "Your Video KYC verification is pending.",
+                        title = isLive ? "Video KYC Session Live Now" : "Upcoming Video KYC Appointment",
+                        description = isLive
+                            ? "Your KYC Agent has started the Video KYC call. Click Join Video KYC to attend."
+                            : appt is not null
+                                ? $"Keep your original PAN and ID proof ready for {appt.AppointmentDate:dd MMM yyyy} at {appt.StartTime} IST."
+                                : "Your Video KYC verification is pending.",
                         reference = app.ApplicationReference,
                         priority = "High",
-                        status = "Scheduled",
-                        actionLabel = "View Timeline",
+                        status = isLive ? "Live Now" : "Scheduled",
+                        actionLabel = isLive ? "Join Video KYC" : "Open Meeting Room",
                         actionUrl = $"/applications/{app.ApplicationId}",
                         deadline = appt is not null ? $"{appt.AppointmentDate:dd MMM yyyy}, {appt.StartTime} IST" : null
                     });

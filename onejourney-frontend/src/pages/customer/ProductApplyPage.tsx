@@ -48,14 +48,31 @@ export default function ProductApplyPage() {
 
   useEffect(() => {
     if (!productId) return;
-    api.get<ApiResponse<BankingProductDto>>(`/products/${productId}`)
-      .then((pRes) => {
+    Promise.all([
+      api.get<ApiResponse<BankingProductDto>>(`/products/${productId}`),
+      api.get<ApiResponse<any[]>>('/kyc/documents'),
+    ])
+      .then(([pRes, dRes]) => {
         if (pRes.data.success && pRes.data.data) {
           const p = pRes.data.data;
           setProduct(p);
           if (p.productId === 'credit-card') setRequestedAmount(100000);
           else if (p.productId === 'fixed-deposit') setRequestedAmount(100000);
           else if (p.productId === 'recurring-deposit') setRequestedAmount(5000);
+        }
+        if (dRes.data.success && dRes.data.data) {
+          const validDocs: any[] = [];
+          const seenTypes = new Set<string>();
+          for (const d of dRes.data.data) {
+            if (d.verificationStatus === 'Rejected' || d.verificationStatus === 'AiFlagged' || d.verificationStatus === 'ReplacementRequired') {
+              continue;
+            }
+            if (!seenTypes.has(d.documentType)) {
+              seenTypes.add(d.documentType);
+              validDocs.push(d);
+            }
+          }
+          setMyDocs(validDocs);
         }
       })
       .finally(() => setLoading(false));

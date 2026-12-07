@@ -99,8 +99,7 @@ public sealed class ProductApplicationsController : ControllerBase
             _ => "OB-AP"
         };
 
-        var count = await _db.ProductApplications.CountAsync(ct);
-        var reference = $"{prefix}-{DateTime.UtcNow.Year}-{(10485 + count)}";
+        var reference = $"{prefix}-{DateTime.UtcNow.Year}-{System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000, 999999)}";
         var now = DateTime.UtcNow;
 
         var app = new ProductApplication
@@ -209,7 +208,8 @@ public sealed class ProductApplicationsController : ControllerBase
             .FirstOrDefaultAsync(a => a.ApplicationId == applicationId && a.CustomerId == customer.CustomerId, ct);
         if (app is null) return NotFound(ApiResponse<object>.Fail("Application not found."));
 
-        var docs = await _db.KycDocuments
+        var rawDocs = await _db.KycDocuments
+            .AsNoTracking()
             .Where(d => d.ProductApplicationId == applicationId || d.CustomerId == customer.CustomerId)
             .OrderByDescending(d => d.UploadedAt)
             .Select(d => new
@@ -222,6 +222,17 @@ public sealed class ProductApplicationsController : ControllerBase
                 d.RejectionReason,
                 d.UploadedAt
             }).ToListAsync(ct);
+
+        var docs = rawDocs
+            .GroupBy(d => d.DocumentType, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g
+                .OrderBy(d => d.VerificationStatus == "Verified" ? 0
+                    : d.VerificationStatus is "UnderReview" or "AiVerified" ? 1
+                    : d.VerificationStatus == "Uploaded" ? 2 : 3)
+                .ThenByDescending(d => d.UploadedAt)
+                .First())
+            .OrderByDescending(d => d.UploadedAt)
+            .ToList();
 
         var history = await _db.ApplicationStatusHistories
             .Where(h => h.ApplicationId == applicationId)
@@ -253,6 +264,7 @@ public sealed class ProductApplicationsController : ControllerBase
             app.RejectionReason,
             app.SubmittedAt,
             app.LastUpdatedAt,
+            fulfillment = app.Status == "Approved" ? BuildPostApprovalFulfillment(app) : null,
             documents = docs,
             timeline = history
         }));
@@ -335,6 +347,97 @@ public sealed class ProductApplicationsController : ControllerBase
 
         await _db.SaveChangesAsync(ct);
         return Ok(ApiResponse<object>.Ok(new { app.ApplicationReference, app.Status }, "Application submitted!"));
+    }
+
+    private static object BuildPostApprovalFulfillment(ProductApplication app)
+    {
+        var suffix = (Math.Abs(app.ApplicationId.GetHashCode()) % 9000 + 1000).ToString();
+        var months = app.TenureMonths ?? 12;
+
+        return app.ProductId switch
+        {
+            "credit-card" => new
+            {
+                title = $"{app.VariantName ?? "OneBank"} Credit Card Issued",
+                referenceLabel = "Virtual Card Number",
+                referenceValue = $"XXXX XXXX XXXX {suffix}",
+                metrics = new[]
+                {
+                    new { label = "Approved Credit Limit", value = $"₹{app.RequestedAmount:N0}" },
+                    new { label = "Billing Cycle", value = "15th of every month" },
+                    new { label = "Dispatch Status", value = "Virtual Active • Physical in 3-5 days" },
+                },
+                nextSteps = new[]
+                {
+                    "Your virtual card is active immediately for online & UPI RuPay/card transactions.",
+                    "Physical welcome kit & card will be delivered to your verified address in 3-5 business days.",
+                    "Set your 4-digit Card PIN and international/online spend limits upon delivery."
+                }
+            },
+            "personal-loan" => new
+            {
+                title = "Personal Loan Sanctioned & Disbursed",
+                referenceLabel = "Loan Account Number",
+                referenceValue = $"OBK-LN-{suffix}",
+                metrics = new[]
+                {
+                    new { label = "Sanctioned & Disbursed", value = $"₹{app.RequestedAmount:N0}" },
+                    new { label = "Interest Rate & Tenure", value = $"10.75% p.a. • {months} Months" },
+                    new { label = "Estimated Monthly EMI", value = $"₹{CalculateEmi(app.RequestedAmount, 10.75m, months):N0} / mo" },
+                },
+                nextSteps = new[]
+                {
+                    "Loan amount has been credited to your linked OneBank Savings account (view in My Accounts).",
+                    "Monthly EMI auto-debit begins on the 5th of next month.",
+                    "Download your Sanction Letter or track transactions anytime from My Accounts."
+                }
+            },
+            "fixed-deposit" => new
+            {
+                title = "Fixed Deposit Certificate Issued",
+                referenceLabel = "FD Account Number",
+                referenceValue = $"OBK-FD-{suffix}",
+                metrics = new[]
+                {
+                    new { label = "Principal Deposit", value = $"₹{app.RequestedAmount:N0}" },
+                    new { label = "Interest Rate & Tenure", value = $"7.15% p.a. • {months} Months" },
+                    new { label = "Maturity Date", value = app.LastUpdatedAt.AddMonths(months).ToString("dd MMM yyyy") },
+                },
+                nextSteps = new[]
+                {
+                    "Your Fixed Deposit is active and earning 7.15% p.a. interest.",
+                    "Interest payouts follow your selected payout preference (Monthly / Quarterly / At Maturity).",
+                    "Maturity proceeds will be auto-credited to your linked OneBank account."
+                }
+            },
+            _ => new
+            {
+                title = "Recurring Deposit Account Opened",
+                referenceLabel = "RD Account Number",
+                referenceValue = $"OBK-RD-{suffix}",
+                metrics = new[]
+                {
+                    new { label = "Monthly Installment", value = $"₹{app.RequestedAmount:N0} / mo" },
+                    new { label = "Interest Rate & Tenure", value = $"6.90% p.a. • {months} Months" },
+                    new { label = "Maturity Date", value = app.LastUpdatedAt.AddMonths(months).ToString("dd MMM yyyy") },
+                },
+                nextSteps = new[]
+                {
+                    "Your Recurring Deposit is active with monthly auto-debit from your linked Savings account.",
+                    "Ensure sufficient balance before the monthly installment due date.",
+                    "Maturity proceeds will be auto-credited at the end of the tenure."
+                }
+            }
+        };
+    }
+
+    private static decimal CalculateEmi(decimal principal, decimal annualRate, int months)
+    {
+        if (months <= 0) return principal;
+        var r = (double)(annualRate / 1200m);
+        var p = (double)principal;
+        var emi = (p * r * Math.Pow(1 + r, months)) / (Math.Pow(1 + r, months) - 1);
+        return Math.Round((decimal)emi, 0);
     }
 
     private static string MapFriendlyStatus(string status) => status switch

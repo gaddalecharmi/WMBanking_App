@@ -71,6 +71,9 @@ export interface ApplicationStatusDetail {
   staffMessage?: string;
   submittedAt?: string;
   lastUpdatedAt: string;
+  appointmentStatus?: string;
+  appointmentDate?: string;
+  appointmentSlot?: string;
   timeline: TimelineEntry[];
 }
 

@@ -16,11 +16,16 @@ namespace WmBanking.Api.Services;
 public sealed class DocumentVerificationService : IDocumentVerificationService
 {
     private static readonly Regex PanRegex = new(@"\b[A-Z]{5}[0-9]{4}[A-Z]\b", RegexOptions.Compiled);
-    private static readonly string[] UnrelatedDocKeywords =
+    private static readonly string[] AlwaysUnrelatedKeywords =
     [
-        "bonafide", "hall ticket", "hallticket", "admit card", "marksheet", "grade sheet",
-        "transcript", "syllabus", "timetable", "assignment", "resume", "curriculum vitae",
-        "fee receipt", "exam", "semester", "university", "college", "school"
+        "bonafide", "hall ticket", "hallticket", "admit card", "syllabus",
+        "timetable", "assignment", "resume", "curriculum vitae", "fee receipt",
+        "ffeuid", "scholarship", "ffe"
+    ];
+    private static readonly string[] AcademicKeywords =
+    [
+        "sem", "semester", "marks", "memo", "marksheet", "grade sheet", "transcript",
+        "btech", "b.tech", "b.e", "degree", "cgpa", "sgpa", "university", "college", "exam", "ssc", "10th"
     ];
 
     private readonly IDocumentStorageService _storage;
@@ -48,6 +53,7 @@ public sealed class DocumentVerificationService : IDocumentVerificationService
         string fileName,
         string mimeType,
         long fileSize,
+        string? expectedHolderName = null,
         CancellationToken ct = default)
     {
         if (fileSize < 1024)
@@ -71,27 +77,101 @@ public sealed class DocumentVerificationService : IDocumentVerificationService
 
         var combinedSample = $"{fileName} {extractedText}".ToLowerInvariant();
 
-        // Deterministic mismatch checks (catches obvious wrong uploads immediately)
-        var isSsc = documentType.Contains("SSC", StringComparison.OrdinalIgnoreCase);
-        var unrelatedHit = UnrelatedDocKeywords
-            .Where(k => !isSsc || (k is not "school" and not "marksheet"))
-            .FirstOrDefault(k => combinedSample.Contains(k, StringComparison.Ordinal));
-        if (unrelatedHit is not null)
+        // Deterministic mismatch checks per document type
+        var alwaysHit = AlwaysUnrelatedKeywords.FirstOrDefault(k => combinedSample.Contains(k, StringComparison.Ordinal));
+        if (alwaysHit is not null)
         {
             return new DocumentVerificationResult(
                 "AiFlagged",
                 15,
-                $"Detected unrelated document ('{unrelatedHit}') instead of {documentType}.");
+                $"Detected unrelated document ('{alwaysHit}') instead of {documentType}.");
         }
 
-        if (documentType.Contains("PAN", StringComparison.OrdinalIgnoreCase))
+        var isSsc = documentType.Contains("SSC", StringComparison.OrdinalIgnoreCase);
+        var isIncome = documentType.Contains("Salary", StringComparison.OrdinalIgnoreCase) ||
+                       documentType.Contains("Income", StringComparison.OrdinalIgnoreCase);
+        var isAadhaar = documentType.Contains("Aadhaar", StringComparison.OrdinalIgnoreCase);
+        var isPan = documentType.Contains("PAN", StringComparison.OrdinalIgnoreCase);
+
+        if (isIncome)
         {
-            if (combinedSample.Contains("statement") || combinedSample.Contains("utility") || combinedSample.Contains("electricity"))
+            var academicHit = AcademicKeywords.FirstOrDefault(k => combinedSample.Contains(k, StringComparison.Ordinal));
+            if (academicHit is not null || combinedSample.Contains("aadhaar") || combinedSample.Contains("pan card"))
+            {
+                return new DocumentVerificationResult(
+                    "AiFlagged",
+                    15,
+                    $"Uploaded file appears to be an academic/identity document ('{academicHit ?? "ID"}'), not {documentType}.");
+            }
+
+            if (extractedText.Length >= 30)
+            {
+                var hasIncomeMarkers = combinedSample.Contains("salary") || combinedSample.Contains("payslip") ||
+                                       combinedSample.Contains("pay slip") || combinedSample.Contains("earnings") ||
+                                       combinedSample.Contains("deductions") || combinedSample.Contains("net pay") ||
+                                       combinedSample.Contains("gross") || combinedSample.Contains("form 16") ||
+                                       combinedSample.Contains("itr") || combinedSample.Contains("income") ||
+                                       combinedSample.Contains("statement");
+                if (!hasIncomeMarkers)
+                {
+                    return new DocumentVerificationResult(
+                        "AiFlagged",
+                        20,
+                        "PDF content does not contain Salary Slip / Income Proof details.");
+                }
+            }
+        }
+        else if (isSsc)
+        {
+            if (combinedSample.Contains("sem") || combinedSample.Contains("semester") ||
+                combinedSample.Contains("btech") || combinedSample.Contains("b.tech") ||
+                combinedSample.Contains("cgpa") || combinedSample.Contains("sgpa") ||
+                combinedSample.Contains("salary") || combinedSample.Contains("payslip") ||
+                combinedSample.Contains("aadhaar") || combinedSample.Contains("pan card"))
+            {
+                return new DocumentVerificationResult(
+                    "AiFlagged",
+                    15,
+                    "Uploaded file is not a Class 10 / SSC Certificate or SSC Marks Memo.");
+            }
+
+            if (extractedText.Length >= 30)
+            {
+                var hasSscMarkers = combinedSample.Contains("ssc") || combinedSample.Contains("secondary") ||
+                                    combinedSample.Contains("10th") || combinedSample.Contains("tenth") ||
+                                    combinedSample.Contains("matriculation") || combinedSample.Contains("board") ||
+                                    combinedSample.Contains("cbse") || combinedSample.Contains("icse");
+                if (!hasSscMarkers)
+                {
+                    return new DocumentVerificationResult(
+                        "AiFlagged",
+                        20,
+                        "PDF content does not appear to be a Class 10 / SSC Certificate or Marks Memo.");
+                }
+            }
+        }
+        else if (isAadhaar)
+        {
+            var nonAadhaarHit = AcademicKeywords.FirstOrDefault(k => combinedSample.Contains(k, StringComparison.Ordinal));
+            if (nonAadhaarHit is not null || combinedSample.Contains("salary") || combinedSample.Contains("payslip") || combinedSample.Contains("pan card"))
+            {
+                return new DocumentVerificationResult(
+                    "AiFlagged",
+                    15,
+                    $"Uploaded file does not appear to be an Aadhaar Card ('{nonAadhaarHit ?? "mismatch"}').");
+            }
+        }
+        else if (isPan)
+        {
+            var nonPanHit = AcademicKeywords.FirstOrDefault(k => combinedSample.Contains(k, StringComparison.Ordinal));
+            if (nonPanHit is not null || combinedSample.Contains("statement") || combinedSample.Contains("utility") ||
+                combinedSample.Contains("electricity") || combinedSample.Contains("aadhaar") ||
+                combinedSample.Contains("salary") || combinedSample.Contains("payslip"))
             {
                 return new DocumentVerificationResult(
                     "AiFlagged",
                     20,
-                    "Uploaded file appears to be a statement or utility bill, not a PAN Card.");
+                    "Uploaded file does not appear to be a PAN Card.");
             }
 
             if (extractedText.Length >= 40)
@@ -110,14 +190,16 @@ public sealed class DocumentVerificationService : IDocumentVerificationService
         }
 
         // OpenRouter AI verification (Vision for images, Text classification for PDFs)
+        // Note: Scanned/CID-encoded PDFs (like e-Aadhaar) may have little or no extractable ASCII text,
+        // so we let AI evaluate the document rather than rejecting when ASCII name tokens are absent.
         var apiKey = _config["OPENROUTER_API_KEY"];
         if (string.IsNullOrWhiteSpace(apiKey)) apiKey = _config["AiSupport:ApiKey"];
 
         if (!string.IsNullOrWhiteSpace(apiKey))
         {
             var aiResult = mimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) && fileSize <= 2 * 1024 * 1024
-                ? await TryClassifyImageAsync(apiKey, documentType, fileName, normalizedNumber, storageKey, mimeType, ct)
-                : await TryClassifyTextAsync(apiKey, documentType, fileName, normalizedNumber, extractedText, ct);
+                ? await TryClassifyImageAsync(apiKey, documentType, fileName, normalizedNumber, expectedHolderName, storageKey, mimeType, ct)
+                : await TryClassifyTextAsync(apiKey, documentType, fileName, normalizedNumber, expectedHolderName, extractedText, ct);
 
             if (aiResult is { } res)
             {
@@ -197,17 +279,22 @@ public sealed class DocumentVerificationService : IDocumentVerificationService
         string documentType,
         string fileName,
         string? documentNumber,
+        string? expectedHolderName,
         string extractedText,
         CancellationToken ct)
     {
         var snippet = extractedText.Length > 1200 ? extractedText[..1200] : extractedText;
+        var nameRule = string.IsNullOrWhiteSpace(expectedHolderName)
+            ? ""
+            : $"Account holder name: '{expectedHolderName}'. If a person's name is present, accept partial/reordered/title variations (e.g. 'Gaddale Charmi Bai' matches 'Charmi' or 'Charmi Gaddale'), and reject ONLY if a completely unrelated person's name appears.";
         var prompt = $$"""
             You are a banking KYC document verification agent.
             The user claims this uploaded file is a '{{documentType}}'{{(string.IsNullOrEmpty(documentNumber) ? "" : $" (claimed number: {documentNumber})")}}.
+            {{nameRule}}
             File name: {{fileName}}
             Extracted PDF text: {{(string.IsNullOrWhiteSpace(snippet) ? "(scanned/no embedded text)" : snippet)}}
 
-            Does this file match '{{documentType}}'? Reject immediately if the filename or text indicates an unrelated document (e.g. Bonafide Certificate, Hall Ticket, Admit Card, Bank Statement when PAN is claimed, Resume, etc.).
+            Does this file match '{{documentType}}' and the account holder? Reject immediately if the filename or text indicates an unrelated document (e.g. Bonafide Certificate, Hall Ticket, Admit Card, Bank Statement when PAN is claimed, Resume, etc.) or a completely different person's name.
             Return ONLY valid JSON: {"matches": true/false, "confidence": 0-100, "reason": "one short sentence"}
             """;
 
@@ -222,6 +309,7 @@ public sealed class DocumentVerificationService : IDocumentVerificationService
         string documentType,
         string fileName,
         string? documentNumber,
+        string? expectedHolderName,
         string storageKey,
         string mimeType,
         CancellationToken ct)
@@ -233,10 +321,14 @@ public sealed class DocumentVerificationService : IDocumentVerificationService
         await stream.CopyToAsync(ms, ct);
         var base64 = Convert.ToBase64String(ms.ToArray());
 
+        var nameRule = string.IsNullOrWhiteSpace(expectedHolderName)
+            ? ""
+            : $"Account holder name: '{expectedHolderName}'. If a name is readable on the card, accept partial/reordered/title variations (e.g. 'Gaddale Charmi Bai' matches 'Charmi' or 'Charmi Gaddale'), and reject ONLY if a completely different person's name appears.";
         var prompt = $$"""
             You are a banking KYC document verification agent.
             The user claims this image ({{fileName}}) is a '{{documentType}}'{{(string.IsNullOrEmpty(documentNumber) ? "" : $" (claimed number: {documentNumber})")}}.
-            Check if the image actually shows a readable '{{documentType}}' and NOT an unrelated photo/certificate/hall ticket/blurry document.
+            {{nameRule}}
+            Check if the image actually shows a readable '{{documentType}}' belonging to the holder and NOT an unrelated photo/certificate/hall ticket/blurry document.
             Return ONLY valid JSON: {"matches": true/false, "confidence": 0-100, "reason": "one short sentence"}
             """;
 

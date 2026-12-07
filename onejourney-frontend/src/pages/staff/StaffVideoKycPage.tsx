@@ -96,11 +96,17 @@ export default function StaffVideoKycPage() {
 
   const handleApproveAndActivate = async () => {
     if (!selected) return;
-    const { data } = await api.post<ApiResponse<any>>(
-      `/staff/applications/${selected.application.applicationId}/approve`
-    );
-    if (data.success) {
-      addToast('success', 'Account Activated!', `Fictional account ${data.data?.maskedAccountNumber} is now active.`);
+    try {
+      const { data } = await api.post<ApiResponse<any>>(
+        `/staff/applications/${selected.application.applicationId}/approve`
+      );
+      if (data.success) {
+        addToast('success', 'Account Activated!', `Account ${data.data?.maskedAccountNumber} is now active.`);
+        await loadQueue();
+        await openAppointment(selected.appointmentId);
+      }
+    } catch (err: any) {
+      addToast('error', 'Activation Blocked', err.response?.data?.message || 'Could not activate account.');
       await loadQueue();
       await openAppointment(selected.appointmentId);
     }
