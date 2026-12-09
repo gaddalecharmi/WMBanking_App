@@ -7,7 +7,7 @@ EaseBanking (**OneBank**) is a full-stack Indian digital banking onboarding, pro
 > **DEMO MODE NOTICE**: This is a student/assessment demonstration platform. It is **not** connected to real banking systems, UIDAI, or real payment rails. All accounts, balances, and transactions are fictional.
 
 ---
-
+> **Documentation:** **https://shorturl.at/KUU5B**
 ## Architecture & Multi-Agent Flowchart
 
 ```mermaid
